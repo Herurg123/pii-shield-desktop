@@ -1,7 +1,8 @@
 """Явное локальное исправление только nominative, без пересканирования."""
 import copy
 from pii_shield import Vault
-from .engine import EngineIssue, READABLE_ADAPTERS, validate_scope
+from .adapter_identity import is_readable
+from .engine import EngineIssue, validate_scope
 from .manual_review import effective_analysis
 from .formatted_export import _check_exact_roundtrip
 from .name_quality import person_messages
@@ -21,7 +22,7 @@ def _validated(project, engine):
             or analysis.get("source_sha256") != source["sha256"]
             or meta.get("source_sha256") != source["sha256"]
             or analysis.get("format") != source["format"]
-            or meta.get("adapter") not in READABLE_ADAPTERS
+            or not is_readable(meta.get("adapter"))
             or analysis.get("engine_adapter", meta.get("adapter")) != meta.get("adapter")
             or analysis.get("engine_commit", meta.get("engine_commit")) != meta.get("engine_commit")):
         raise EngineIssue("Несовпадение привязки локального хранилища, исходника или версии создания.")

@@ -1,14 +1,16 @@
 """Синтетические регрессии границ DOCX и сохранённой частичной маски."""
 import copy
+import hashlib
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from pii_shield_windows import adapter_identity as identity
 
 from docx import Document
 from pii_shield import Vault, MaskConfig
 from pii_shield_windows.engine import (
-    EngineIssue, ScopedDocsMaskedProbe, STAGE27_SCOPED_ADAPTER, load_document,
+    EngineIssue, ScopedDocsMaskedProbe, load_document,
 )
 from pii_shield_windows.manual_review import (
     effective_analysis, mask_block_reason, set_decision,
@@ -48,12 +50,21 @@ class DocxSelection(unittest.TestCase):
         base = p["analysis"]
         vault = Vault(style=MaskConfig().style)
         vault.meta = dict(base["vault"]["meta"])
-        vault.meta["adapter"] = STAGE27_SCOPED_ADAPTER
+        historical = "synthetic-legacy-scoped"
+        digest = hashlib.sha256(historical.encode("utf-8")).hexdigest()
+        flags = identity._HISTORICAL["ed92b5ae912425b299000aa2e113add48f9a6082cdb32b32167471880bb0c992"]
+        self.assertEqual(flags[1:], (True, False))
+        guard = patch.dict(identity._HISTORICAL, {digest: flags})
+        guard.start()
+        self.addCleanup(guard.stop)
+        self.assertTrue(identity.is_scoped(historical))
+        self.assertFalse(identity.is_current(historical))
+        vault.meta["adapter"] = historical
         token = vault.assign("ADDRESS", "Omega part")
         key, ent = next(iter(vault.entities.items()))
         base.update(masked=self.source["text"].replace("Omega part", token),
                     vault=vault.to_dict(),
-                    engine_adapter=STAGE27_SCOPED_ADAPTER,
+                    engine_adapter=historical,
                     entities=[{"key": key, "label": ent.label, "value": ent.canonical,
                                "token": token, "count": ent.count}])
         before = copy.deepcopy(p)

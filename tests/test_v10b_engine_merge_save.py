@@ -1,12 +1,15 @@
 """Регрессии интеграции этапа 23 и завершения v0.10, только синтетика."""
 import copy
+import hashlib
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+from pii_shield_windows import adapter_identity as identity
 from PySide6.QtWidgets import QApplication
 from docx import Document
 from pii_shield import Vault, unmask_text
-from pii_shield_windows.engine import PublicDocsMaskedProbe, STAGE22_ADAPTER, EngineIssue, fingerprint, load_document
+from pii_shield_windows.engine import PublicDocsMaskedProbe, EngineIssue, fingerprint, load_document
 from pii_shield_windows.manual_review import effective_analysis
 from pii_shield_windows.entity_merge import set_merge
 from pii_shield_windows.formatted_export import save_formatted_mask
@@ -54,10 +57,21 @@ class Integration(unittest.TestCase):
 
     def test_legacy_stage22_restores(self):
         p=self.project("Почта: sample@example.test")
-        p["analysis"]["vault"]["meta"]["adapter"]=STAGE22_ADAPTER
-        r=self.engine.restore("p",p["analysis"],"#EMAIL_1#")
-        self.assertTrue(r["substitutions_ok"])
-        self.assertEqual(r["restored"],"sample@example.test")
+        # Используем синтетический прообраз хеша, а не закрытое старое имя.
+        historical = "synthetic-legacy-unscoped"
+        digest = hashlib.sha256(historical.encode("utf-8")).hexdigest()
+        flags = identity._HISTORICAL["33a82ead0f2a97dbfa5bb45783d77c8b891153fb024a9fee684050b46c79aa73"]
+        self.assertEqual(flags[1:], (False, False))
+        p["analysis"]["vault"]["meta"]["adapter"] = historical
+        p["analysis"]["engine_adapter"] = historical
+        with patch.dict(identity._HISTORICAL, {digest: flags}):
+            self.assertTrue(identity.is_readable(historical))
+            self.assertFalse(identity.is_current(historical))
+            r=self.engine.restore("p",p["analysis"],"#EMAIL_1#")
+            self.assertTrue(r["substitutions_ok"])
+            self.assertEqual(r["restored"],"sample@example.test")
+        with self.assertRaises(EngineIssue):
+            self.engine.restore("p",p["analysis"],"#EMAIL_1#")
 
     def test_merge_preserves_old_answers_and_exact_original(self):
         raw='ООО «Маяк»; ООО «Маячок»; ООО «Маяк».'
