@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools==80.9.0", "wheel==0.45.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pii-shield-desktop"
+version = "0.20.011"
+description = "Локальное обезличивание документов для Windows"
+readme = "README.md"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE", "LICENSES/*"]
+requires-python = ">=3.12,<3.14"
+dependencies = [
+  "PySide6==6.12.0",
+  "cryptography==45.0.7",
+  "python-docx==1.2.0",
+  "PyMuPDF==1.28.2",
+  "openpyxl==3.1.5",
+  "markdownify==1.2.2",
+  "beautifulsoup4==4.14.3",
+  "markdown-it-py==4.3.0",
+  "mdurl==0.1.2",
+  "rich==15.0.0",
+  "lxml==6.2.1",
+  "charset-normalizer==3.5.2"
+]
+
+[project.scripts]
+pii-shield = "pii_shield_windows.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+pii_shield_windows = ["assets/*.ico"]
