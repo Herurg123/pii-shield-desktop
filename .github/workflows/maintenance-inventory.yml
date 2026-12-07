@@ -47,7 +47,7 @@ jobs:
           git -c credential.helper= fetch --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
           test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
-      - name: Удалить только подтверждённые одноразовые архивы
+      - name: Удалить одноразовые архивы и старые успешные запуски обслуживания
         env:
           EXPECTED_REPO: 'Herurg123/pii-shield-desktop'
           EXPECTED_ID: '1483493581'

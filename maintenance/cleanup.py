@@ -1,4 +1,4 @@
-"""Ежедневная очистка только явно одноразовых архивов GitHub Actions."""
+"""Ежедневная очистка одноразовых архивов и успешных старых запусков обслуживания."""
 import base64
 import datetime as dt
 import json
@@ -190,8 +190,128 @@ def selftest():
     check(calls == ["/actions/artifacts/7"])
     print("MAINTENANCE_SELFTEST_PASS")
 
+
+MAINTENANCE_PATH = ".github/workflows/maintenance-inventory.yml"
+
+def old_maintenance(run, repo_id, workflow_id, protected, now, current_id):
+    rid = run.get("id")
+    if not (valid_id(rid) and rid != current_id and rid not in protected
+            and run.get("workflow_id") == workflow_id and run.get("path") == MAINTENANCE_PATH
+            and run.get("event") == "schedule" and run.get("head_branch") == "main"
+            and run.get("run_attempt") == 1 and run.get("status") == "completed"
+            and run.get("conclusion") == "success"
+            and (run.get("repository") or {}).get("id") == repo_id
+            and (run.get("head_repository") or {}).get("id") == repo_id):
+        return False
+    try:
+        updated = dt.datetime.fromisoformat(run["updated_at"].replace("Z", "+00:00"))
+        created = dt.datetime.fromisoformat(run["created_at"].replace("Z", "+00:00"))
+        return created.tzinfo is not None and updated.tzinfo is not None and created <= updated and now - updated >= dt.timedelta(days=14)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+def scheduled_runs(api, workflow_id):
+    records, seen, total = [], set(), None
+    for page in range(1, 102):
+        value = api(f"/actions/workflows/{workflow_id}/runs?event=schedule&status=completed&per_page=100&page={page}")
+        count, batch = value["total_count"], value["workflow_runs"]
+        need(type(count) is int and count >= 0 and isinstance(batch, list) and len(batch) <= 100,
+             "Неполный список запусков обслуживания")
+        need(total is None or total == count, "Изменился счётчик запусков")
+        total = count
+        for item in batch:
+            rid = item.get("id")
+            need(valid_id(rid) and rid not in seen, "Неоднозначный ID запуска")
+            seen.add(rid)
+            records.append(item)
+        if len(records) == total:
+            return records
+        need(bool(batch) and len(records) < total, "Неполная пагинация запусков")
+    raise RuntimeError("Превышен предел страниц запусков")
+
+def prune_maintenance_runs(api, repo, repo_id, now, current_id):
+    info = api("")
+    need(info.get("id") == repo_id and info.get("full_name") == repo
+         and info.get("private") is False and info.get("visibility") == "public"
+         and info.get("default_branch") == "main", "Не совпала область очистки запусков")
+    workflow = api("/actions/workflows/maintenance-inventory.yml")
+    wid = workflow.get("id")
+    need(valid_id(wid) and workflow.get("path") == MAINTENANCE_PATH
+         and workflow.get("state") == "active", "Не совпал сценарий обслуживания")
+    protected = protected_runs(api, repo)
+    records = scheduled_runs(api, wid)
+    candidates = [x for x in records if old_maintenance(x, repo_id, wid, protected, now, current_id)]
+    need(len(candidates) <= 20, "Слишком много старых запусков; требуется проверка")
+    deleted = 0
+    for previous in candidates:
+        rid = previous["id"]
+        current = api(f"/actions/runs/{rid}", missing=True)
+        if current is None or not old_maintenance(current, repo_id, wid, protected_runs(api, repo), now, current_id):
+            continue
+        if current.get("updated_at") != previous.get("updated_at") or current.get("head_sha") != previous.get("head_sha"):
+            continue
+        archives = api(f"/actions/runs/{rid}/artifacts?per_page=1")
+        if archives.get("total_count") != 0 or archives.get("artifacts") != []:
+            continue
+        again = api(f"/actions/runs/{rid}", missing=True)
+        if again is None or again != current:
+            continue
+        api(f"/actions/runs/{rid}", "DELETE")
+        need(api(f"/actions/runs/{rid}", missing=True) is None, "Запуск не исчез после удаления")
+        deleted += 1
+        print("Удалена запись ежедневного обслуживания ID", rid)
+    print(f"MAINTENANCE_RUNS_PASS: проверено={len(records)} кандидатов={len(candidates)} удалено={deleted}")
+
+def selftest_maintenance_runs():
+    from copy import deepcopy
+    now = dt.datetime(2027, 1, 15, tzinfo=dt.timezone.utc)
+    h = "a" * 64
+    repo = "Herurg123/test"
+    item = {"id": 12, "workflow_id": 30, "path": MAINTENANCE_PATH, "event": "schedule",
+            "head_branch": "main", "head_sha": h, "run_attempt": 1, "status": "completed",
+            "conclusion": "success", "repository": {"id": 5}, "head_repository": {"id": 5},
+            "created_at": "2027-01-01T00:00:00Z", "updated_at": "2027-01-01T00:00:00Z"}
+    def check(v):
+        need(v, "Сбой синтетической проверки очистки запусков")
+    check(old_maintenance(item, 5, 30, set(), now, 99))
+    for changes in ({"event":"push"}, {"event":"workflow_dispatch"}, {"conclusion":"failure"},
+                    {"head_branch":"test"}, {"run_attempt":2}, {"status":"in_progress"},
+                    {"workflow_id":31}, {"path":".github/workflows/windows-release-assembly.yml"},
+                    {"head_repository":{"id":6}}, {"repository":{"id":6}},
+                    {"updated_at":"2027-01-02T00:00:00Z"}):
+        check(not old_maintenance({**item, **changes}, 5, 30, set(), now, 99))
+    check(not old_maintenance(item, 5, 30, {12}, now, 99))
+    check(not old_maintenance(item, 5, 30, set(), now, 12))
+    calls = []
+    def mock(path, method="GET", missing=False):
+        if path == "":
+            return {"id":5, "full_name":repo, "private":False, "visibility":"public", "default_branch":"main"}
+        if path == "/actions/workflows/maintenance-inventory.yml":
+            return {"id":30, "path":MAINTENANCE_PATH, "state":"active"}
+        if path.startswith("/actions/workflows/30/runs?"):
+            return {"total_count":1, "workflow_runs":[deepcopy(item)]}
+        if path == "/actions/runs/12/artifacts?per_page=1":
+            return {"total_count":0, "artifacts":[]}
+        if path == "/actions/runs/12" and method == "DELETE":
+            calls.append(path)
+            return True
+        if path == "/actions/runs/12":
+            return None if calls else deepcopy(item)
+        raise RuntimeError("Неожиданный синтетический запрос")
+    prune_maintenance_runs(mock, repo, 5, now, 99)
+    check(calls == ["/actions/runs/12"])
+    calls.clear()
+    def with_artifact(path, method="GET", missing=False):
+        if path == "/actions/runs/12/artifacts?per_page=1":
+            return {"total_count":1, "artifacts":[{"id":7}]}
+        return mock(path, method, missing)
+    prune_maintenance_runs(with_artifact, repo, 5, now, 99)
+    check(not calls)
+    print("MAINTENANCE_RUNS_SELFTEST_PASS")
+
 if __name__ == "__main__":
     selftest()
+    selftest_maintenance_runs()
     if sys.argv[1:] == ["--live"]:
         repo = os.environ["EXPECTED_REPO"]
         repo_id = int(os.environ["EXPECTED_ID"])
@@ -199,6 +319,9 @@ if __name__ == "__main__":
              and int(os.environ["GITHUB_REPOSITORY_ID"]) == repo_id
              and os.environ["GITHUB_EVENT_NAME"] in {"push", "schedule", "workflow_dispatch"},
              "Не разрешён запуск очистки")
-        clean(api_factory(repo, os.environ["MAINTENANCE_TOKEN"]), repo, repo_id, dt.datetime.now(dt.timezone.utc))
+        api = api_factory(repo, os.environ["MAINTENANCE_TOKEN"])
+        now = dt.datetime.now(dt.timezone.utc)
+        clean(api, repo, repo_id, now)
+        prune_maintenance_runs(api, repo, repo_id, now, int(os.environ["GITHUB_RUN_ID"]))
     else:
         need(not sys.argv[1:], "Неизвестный режим")
