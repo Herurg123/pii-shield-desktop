@@ -3,28 +3,41 @@
 ## Репозитории PII Shield
 
 <!-- PII-SHIELD-NAVIGATION -->
-<table>
+<div align="center">
+
+<table align="center" width="760">
   <tr>
-    <td align="center" width="50%">
-      <a href="https://github.com/Herurg123/pii-shield-core"><strong>⚙ Core</strong><br>Исходники движка</a><br>
-      Для разработчиков
+    <td align="center" valign="middle" width="360">
+      <br>
+      <h3><a href="https://github.com/Herurg123/pii-shield-core">⚙ Core</a></h3>
+      Исходники движка<br>
+      <sub>Для разработчиков</sub><br><br>
     </td>
-    <td align="center" width="50%">
-      <a href="https://github.com/Herurg123/pii-shield-desktop"><strong>▣ Desktop</strong><br>Исходники интерфейса</a><br>
-      Для разработчиков
+    <td align="center" valign="middle" width="360">
+      <br>
+      <h3><a href="https://github.com/Herurg123/pii-shield-desktop">▣ Desktop</a></h3>
+      Исходники интерфейса<br>
+      <sub>Для разработчиков</sub><br><br>
     </td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center">↓ Сборка из проверенных исходников ↓</td>
   </tr>
   <tr>
     <td colspan="2" align="center">
-      <a href="https://github.com/Herurg123/pii-shield-releases"><strong>▦ Releases</strong><br>Официальные готовые сборки</a><br>
-      Windows; Linux и macOS — в перспективе<br><br>
-      <a href="https://github.com/Herurg123/pii-shield-releases/releases"><strong>⬇ Скачать приложение</strong></a>
+      <sub>↓ Сборка из проверенных исходников ↓</sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <br>
+      <h3><a href="https://github.com/Herurg123/pii-shield-releases">▦ Releases</a></h3>
+      Официальные готовые сборки<br>
+      <sub>Windows · Linux и macOS — в перспективе</sub><br><br>
+      <h3><a href="https://github.com/Herurg123/pii-shield-releases/releases">⬇ Скачать приложение</a></h3>
+      <br>
     </td>
   </tr>
 </table>
+
+</div>
 <!-- /PII-SHIELD-NAVIGATION -->
 
 **Готовое приложение скачивается только из [официального канала выпусков](https://github.com/Herurg123/pii-shield-releases/releases).** Первый Windows-выпуск v0.20.011 имеет статус предварительного (Pre-release). Исходники Core и Desktop не являются готовым установочным комплектом.
