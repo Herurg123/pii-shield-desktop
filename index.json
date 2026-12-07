@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "repository": "Herurg123/pii-shield-desktop",
+  "base": "187244d8cbe1b94fde579acb3aca3c64f50f110f0b69903ac5193368020d8f14",
+  "branches": [
+    {
+      "branch": "maintenance/daily-artifact-cleanup",
+      "sha": "ebc9c0cecbcf1408136609977a7b74c3379f090b5ece33fb72119897e19572db",
+      "protected": false
+    },
+    {
+      "branch": "release/0.20.011-rc5-review",
+      "sha": "393193fb68ff4d5700f34f168c22c7920038dd9c678b4013b04b15e7238b733d",
+      "protected": false
+    },
+    {
+      "branch": "test/synthetic-export-cycle",
+      "sha": "a0f45bbd25485052b707de82ce3ed7f2a2e2f1a33f90cf1dae5d6b99c02af93a",
+      "protected": false
+    }
+  ]
+}
