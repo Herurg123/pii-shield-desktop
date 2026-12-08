@@ -185,14 +185,37 @@ class Engine27(unittest.TestCase):
         answer = paste(token)
         r = self.engine.restore("ambiguous", a, token)
         self.assertTrue(r["substitutions_ok"])
+        self.assertTrue(r["local_draft_allowed"])
+        self.assertFalse(r["export_allowed"])
         self.assertEqual(r["person_normalization_status"], "ТРЕБУЕТ ПРОВЕРКИ")
         self.assertEqual(r["restored"], WRONG)
+        warnings = r["person_normalization_warnings"]
+        self.assertTrue(any(x.startswith("!*!*! ФИО PERSON_1:") for x in warnings))
         project = {"id":"ambiguous", "source":source, "analysis":a, "answer":answer, "restoration":r}
+        before = copy.deepcopy(project)
         self.assertTrue(all(x["status"] != "correction" for x in review_project(project, self.engine)))
         self.assertIn("!*!*! ФИО PERSON_1", local_restored_text(project, self.engine))
         out = self.root / "ambiguous.docx"
-        save_local_delivery(project, self.engine, out, self.store.root, restored=True)
-        self.assertIn("!*!*! ФИО PERSON_1", load_document(out, answer=True)["text"])
+        messages = []
+        save_local_delivery(project, self.engine, out, self.store.root, restored=True,
+                            warnings_out=messages)
+        self.assertEqual(load_document(out, answer=True)["text"], WRONG)
+        for warning in warnings:
+            self.assertIn(warning, messages)
+        self.assertEqual(project, before)
+
+        # Неоднозначность формы не отменяет проверку принадлежности Vault.
+        foreign = copy.deepcopy(project)
+        foreign["analysis"]["vault"]["meta"]["project_id"] = "foreign"
+        foreign_before = copy.deepcopy(foreign)
+        blocked = self.root / "foreign.docx"
+        rejected_messages = []
+        with self.assertRaises(EngineIssue):
+            save_local_delivery(foreign, self.engine, blocked, self.store.root, restored=True,
+                                warnings_out=rejected_messages)
+        self.assertFalse(blocked.exists())
+        self.assertEqual(rejected_messages, [])
+        self.assertEqual(foreign, foreign_before)
 
     def test_failed_write_rolls_back(self):
         self.make_old()

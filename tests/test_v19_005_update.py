@@ -68,11 +68,36 @@ class SafeUpgrade(unittest.TestCase):
         sys.path.insert(0, str(scripts))
         try:
             from check_release_zip import check
-            from build_readme_pdf import build, ROOT
+            from build_readme_pdf import (build, ROOT, source_html, verify_pdf, LINKS,
+                                          DESKTOP_LINKS, NAV_START, NAV_END)
         finally:
             sys.path.remove(str(scripts))
         pdf = self.root / "README.pdf"
         build(ROOT / "README.md", pdf, __version__)
+        # Оба формата README проверяются по точным разрешённым адресам.
+        from bs4 import BeautifulSoup
+        raw = (ROOT / "README.md").read_bytes()
+        html = source_html(raw)
+        soup = BeautifulSoup(html, "html.parser")
+        self.assertEqual({a.get("href") for a in soup.find_all("a")}, DESKTOP_LINKS)
+        self.assertNotIn("&lt;table", html)
+        self.assertFalse(soup.find("img"))
+        release = ("# Обезличиватель (PII Shield) — " + __version__ + "\n\n" +
+                   "\n".join("- [Ссылка](" + url + ")" for url in sorted(LINKS)) + "\n").encode("utf-8")
+        self.assertEqual({a.get("href") for a in BeautifulSoup(source_html(release), "html.parser").find_all("a")}, LINKS)
+        for label, bad in (
+            ("extra link", raw + b"\n[extra](https://example.test/)\n"),
+            ("changed navigation", raw.replace(b'width="760"', b'width="761"', 1)),
+            ("missing marker", raw.replace(NAV_END.encode(), b"", 1)),
+            ("duplicated marker", raw + NAV_START.encode()),
+            ("removed required link", release.replace(b"https://rybalka.one/", b"https://example.test/")),
+        ):
+            with self.subTest(readme=label):
+                self.assertNotEqual(bad, raw if label != "removed required link" else release)
+                with self.assertRaises(ValueError):
+                    source_html(bad)
+        with self.assertRaises(ValueError):
+            verify_pdf(pdf.read_bytes(), raw + "\nДополнительный текст.\n".encode(), __version__)
         valid = {
             f"PII-Shield-v{__version__}.exe": b"synthetic",
             "UPDATE_WINDOWS.txt": b"synthetic",

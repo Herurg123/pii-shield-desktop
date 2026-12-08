@@ -1,4 +1,4 @@
-"""Проверки 0.20.011, только синтетические данные."""
+"""Проверки 0.20.012, только синтетические данные."""
 import re
 import tempfile
 import unittest
@@ -253,7 +253,8 @@ class FinalUI(unittest.TestCase):
 
     def test_title_and_global_save(self):
         w=self.w
-        self.assertIn("Обезличиватель | Версия 0.20.011",w.windowTitle())
+        from pii_shield_windows import __version__
+        self.assertTrue(w.windowTitle().startswith("Обезличиватель | Версия " + __version__ + " | "))
         self.assertIn(datetime.fromtimestamp(self.store.path.stat().st_mtime).strftime("%d.%m.%Y %H:%M"),w.windowTitle())
         self.assertTrue(w.windowTitle().endswith("Изменения сохранены"))
         w._answer_input(paste(self.token))
@@ -337,7 +338,7 @@ class FinalUI(unittest.TestCase):
         from bs4 import BeautifulSoup
         from pii_shield_windows.about import ABOUT_HTML
         from pii_shield_windows import __version__
-        self.assertEqual(__version__,"0.20.011")
+        self.assertEqual(__version__,"0.20.012")
         items,height=self.w.notice.roadmap._positions(1000)
         self.assertEqual([i for i,*_ in items],[1,2,3,4,5])
         for _,badge,label,_ in items:
