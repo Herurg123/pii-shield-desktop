@@ -118,7 +118,7 @@ def restore_exact(text, vault, *, warnings=False, protect=None, edits=None, diag
     def flagged(value, reason):
         if diagnostics is not None:
             diagnostics[reason] += 1
-        return literal(WARNING_MARKER + reason + ": " + value) if warnings else value
+        return literal(WARNING_MARKER + reason + ": " + value if warnings else value)
 
     def fragment(gap, base):
         # Не оставляем явные испорченные оболочки и фрагменты scope

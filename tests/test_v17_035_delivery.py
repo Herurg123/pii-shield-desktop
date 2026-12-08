@@ -101,12 +101,14 @@ class CompatibilityDelivery(unittest.TestCase):
         p["answer"] = answer
         p["restoration"] = self.engine.restore("p",p["analysis"],answer["text"])
         out = self.root/"restored.txt"
-        save_local_delivery(p,self.engine,out,self.root/"vault",restored=True)
+        messages = []
+        save_local_delivery(p,self.engine,out,self.root/"vault",restored=True,warnings_out=messages)
         text = out.read_text(encoding="utf-8")
         self.assertIn("Сводка",text)
         self.assertIn("sample@example.test",text)
         self.assertIn("10 000 ₽",text)
-        self.assertIn(TXT_CONVERT,text)
+        self.assertNotIn(TXT_CONVERT,text)
+        self.assertIn(TXT_CONVERT,messages)
         self.assertNotIn("# Сводка",text)
         self.assertNotIn("**Почта",text)
         self.assertNotIn("| --- |",text)
@@ -119,10 +121,12 @@ class CompatibilityDelivery(unittest.TestCase):
         p["answer"] = answer
         p["restoration"] = self.engine.restore("p",p["analysis"],answer["text"])
         out = self.root/"raw.txt"
-        save_local_delivery(p,self.engine,out,self.root/"vault",restored=True)
+        messages = []
+        save_local_delivery(p,self.engine,out,self.root/"vault",restored=True,warnings_out=messages)
         text = out.read_text(encoding="utf-8")
         self.assertIn("<!-- синтетическое примечание -->",text)
-        self.assertIn(TXT_FALLBACK,text)
+        self.assertNotIn(TXT_FALLBACK,text)
+        self.assertIn(TXT_FALLBACK,messages)
 
     def test_unit_boundaries_with_embedded_newline(self):
         p = self.project(self.paste("Почта sample@example.test\nещё\nКонец"))

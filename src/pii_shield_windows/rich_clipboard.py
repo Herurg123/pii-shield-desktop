@@ -321,8 +321,8 @@ def formatted_mask(project, engine):
     return DRAFT_WARNING + text, _render(DRAFT_WARNING + text)
 
 
-def formatted_answer(project, engine):
-    plain = checked_restored_text(project, engine)
+def formatted_answer(project, engine, *, content_only=False):
+    plain = checked_restored_text(project, engine, content_only=content_only)
     analysis, _ = effective_analysis(project)
     vault = Vault.from_dict(analysis["vault"])
     answer = project["answer"]["text"]
@@ -339,7 +339,12 @@ def formatted_answer(project, engine):
 
     if engine.partial_restoration:
         report = engine.restore(project["id"], analysis, answer)
-        html = _render(answer, vault=vault, warnings=True, no_tokens=report["restored"].startswith(NO_TOKENS_WARNING))
+        html = _render(answer, vault=vault, warnings=not content_only,
+                       no_tokens=not content_only and report["restored"].startswith(NO_TOKENS_WARNING))
+        if content_only:
+            if html.count(WARNING_MARKER) != plain.count(WARNING_MARKER):
+                raise EngineIssue("Содержимое изменилось при форматировании. Сохраните TXT.")
+            return plain, html
         header = _render(RESTORED_WARNING)
         body = re.search(r"<body[^>]*>(.*?)</body>", html, re.S | re.I)
         if body is None:
@@ -348,7 +353,7 @@ def formatted_answer(project, engine):
         if html.count(WARNING_MARKER) != plain.count(WARNING_MARKER):
             raise EngineIssue("Предупреждения изменились при форматировании. Сохраните TXT.")
         return plain, html
-    return plain, _render(RESTORED_WARNING + answer, replace)
+    return plain, _render(answer if content_only else RESTORED_WARNING + answer, replace)
 
 
 def mime_for(plain, html):

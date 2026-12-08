@@ -4,13 +4,12 @@ from html import escape
 import re
 from pii_shield.tags import STRICT_TAG_RE
 from .engine import EngineIssue
-from .delivery import prepare_masked, local_restored_text, restoration_warnings, LOCAL_MASK, warning_suffix, with_rich_warnings
+from .delivery import prepare_masked, restoration_warnings, LOCAL_MASK, warning_suffix, with_rich_warnings
 from .format_views import restored_html
 from .manual_review import effective_analysis
 from .formatted_export import _masked_units
 from .docx_preview import masked_docx_html
 from .rich_clipboard import _LocalDocument, _render, formatted_answer
-from .restoration_draft import RESTORED_WARNING
 from .pdf_formatted import _clean_html
 from .token_restore import WARNING_MARKER
 
@@ -52,34 +51,36 @@ def _docx_checked(html, expected):
     if _norm(before) != _norm(expected):
         raise EngineIssue("Видимый текст DOCX не соответствует проверенному результату.")
 
-def restored_clipboard(project, engine):
-    raw = local_restored_text(project, engine)
+def restored_clipboard(project, engine, *, warnings_out=None):
+    from .restoration_draft import checked_restored_text
+    raw = checked_restored_text(project, engine, content_only=True)
+    messages = restoration_warnings(project)
     fmt = project["answer"]["format"]
     if fmt not in {".docx", ".paste", ".md", ".pdf"}:
-        return raw, _plain_html(raw)
-    try:
-        if fmt == ".pdf":
-            from .pdf_layout import checked_pdf_html, PDF_LAYOUT_WARNING
-            html = checked_pdf_html(project, engine, restored=True)
-            header = "".join("<p>" + escape(x) + "</p>" for x in RESTORED_WARNING.splitlines() if x.strip())
-            html = html.replace("<body>", "<body>" + header, 1)
-            _, html = with_rich_warnings(RESTORED_WARNING + project["restoration"]["restored"],
-                                         html, restoration_warnings(project) + (PDF_LAYOUT_WARNING,))
-            raw += warning_suffix((PDF_LAYOUT_WARNING,))
-            if _norm(_visible(html)) != _norm(raw):
-                raise EngineIssue("PDF: текст буфера не совпал.")
-        elif fmt == ".docx":
-            html = restored_html(project, engine)
-            _docx_checked(html, project["restoration"]["restored"])
-            header = "".join("<p>" + escape(x) + "</p>" for x in RESTORED_WARNING.splitlines() if x.strip())
-            html = html.replace("<body>", "<body>" + header, 1)
-            _, html = with_rich_warnings(RESTORED_WARNING + project["restoration"]["restored"], html, restoration_warnings(project))
-        else:
-            body, html = formatted_answer(project, engine)
-            _, html = with_rich_warnings(body, html, restoration_warnings(project))
-        return _checked_pair(raw, html)
-    except (EngineIssue, RuntimeError, ValueError, TypeError, OSError):
-        return _fallback(raw)
+        result = raw, _plain_html(raw)
+    else:
+        try:
+            if fmt == ".pdf":
+                from .pdf_layout import checked_pdf_html, PDF_LAYOUT_WARNING
+                html = checked_pdf_html(project, engine, restored=True)
+                if _norm(_visible(html)) != _norm(raw):
+                    raise EngineIssue("PDF: текст буфера не совпал.")
+                messages += (PDF_LAYOUT_WARNING,)
+            elif fmt == ".docx":
+                html = restored_html(project, engine, content_only=True)
+                _docx_checked(html, raw)
+            else:
+                body, html = formatted_answer(project, engine, content_only=True)
+                if body != raw:
+                    raise EngineIssue("Текст изменился при подготовке буфера.")
+            result = _checked_pair(raw, html)
+        except (EngineIssue, RuntimeError, ValueError, TypeError, OSError):
+            result = raw, _plain_html(raw)
+            messages += (COPY_FALLBACK,)
+    if warnings_out is not None:
+        warnings_out.extend(dict.fromkeys(messages))
+    return result
+
 
 def masked_clipboard(project, engine, delivery, *, local):
     if prepare_masked(project, engine) != delivery:

@@ -52,11 +52,15 @@ class PdfReflow(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def assert_layout(self,path,expected):
+    def assert_layout(self,path,expected,*,restored=False):
         with fitz.open(path) as doc:
             text="\n".join(p.get_text() for p in doc)
             normalized = " ".join(text.split())
-            self.assertIn(PDF_LAYOUT_WARNING,normalized)
+            if restored:
+                self.assertNotIn(PDF_LAYOUT_WARNING,normalized)
+                self.assertNotIn("НЕПРОВЕРЕННЫЙ РЕЗУЛЬТАТ",normalized)
+            else:
+                self.assertIn(PDF_LAYOUT_WARNING,normalized)
             self.assertNotIn(FALLBACK_WARNING,normalized)
             # Независимое чтение текста внутри каждой геометрической
             # ячейки, без сортировки отдельных подчёркиваний Table.extract().
@@ -101,8 +105,11 @@ class PdfReflow(unittest.TestCase):
         self.p.update(answer=answer,restoration=self.engine.restore("p",self.p["analysis"],answer["text"]))
         self.src.unlink()
         out=self.root/"restored.pdf"
-        save_local_delivery(self.p,self.engine,out,self.root/"vault",restored=True)
-        text=self.assert_layout(out,self.rows)
+        messages = []
+        save_local_delivery(self.p,self.engine,out,self.root/"vault",restored=True,warnings_out=messages)
+        self.assertIn(PDF_LAYOUT_WARNING,messages)
+        self.assertNotIn(FALLBACK_WARNING,messages)
+        text=self.assert_layout(out,self.rows,restored=True)
         self.assertNotIn(self.token,text)
         self.assertEqual(text.count("sample@example.test"),7)
 

@@ -269,9 +269,13 @@ def restoration_warnings(project):
         source = attach_paste_audit(source)
     answer = _fresh_record(project.get("answer"), answer=True)
     report = ScopedDocsMaskedProbe().restore(project["id"], effective, answer["text"])
-    return tuple(dict.fromkeys([LOCAL_RESTORE, WARNING_MARKER + restoration_summary(report)]
-                               + audit_messages(source) + audit_messages(answer)
-                               + report["person_normalization_warnings"]))
+    messages = ([LOCAL_RESTORE, WARNING_MARKER + restoration_summary(report)]
+                + audit_messages(source) + audit_messages(answer)
+                + report["person_normalization_warnings"] + report["issues"])
+    if WARNING_MARKER in answer["text"] or RESTORED_WARNING.splitlines()[0] in answer["text"]:
+        messages.append(WARNING_MARKER + "В загруженном ответе уже есть текст предупреждений. "
+                        "Он является частью документа и не удаляется автоматически.")
+    return tuple(dict.fromkeys(messages))
 
 
 def local_restored_text(project, engine):
@@ -374,11 +378,13 @@ def _write_text_docx(text, stage):
         raise EngineIssue("Не удалось подтвердить текст нового DOCX.")
 
 
-def save_local_delivery(project, engine, target, root, *, restored, clipboard=False, text_only_docx=False):
+def save_local_delivery(project, engine, target, root, *, restored, clipboard=False, text_only_docx=False,
+                        warnings_out=None):
+    """Для восстановления выдаём содержимое; отчёт возвращаем только интерфейсу."""
     target = _target(project, target, root)
     fmt = target.suffix.lower()
     if restored:
-        plain = checked_restored_text(project, engine)
+        plain = checked_restored_text(project, engine, content_only=True)
         messages = restoration_warnings(project)
         initial_messages = messages
     else:
@@ -391,15 +397,18 @@ def save_local_delivery(project, engine, target, root, *, restored, clipboard=Fa
     with tempfile.TemporaryDirectory(prefix=".pii-local-", dir=target.parent) as folder:
         stage = Path(folder) / ("result" + fmt)
         if fmt == ".txt":
-            body, extra = plain_text_conversion(project, engine, plain, restored=restored)
-            _write_text(body + warning_suffix(messages + extra), stage)
+            body, extra = plain_text_conversion(project, engine, plain, restored=restored,
+                                                content_only=restored)
+            messages += extra
+            _write_text(body if restored else body + warning_suffix(messages), stage)
         else:
             if fmt == ".pdf" and origin_fmt == ".pdf":
                 from .pdf_text import write_local_pdf
                 from .pdf_formatted import save_formatted_pdf, FALLBACK_WARNING, fallback_diagnostic
                 from .pdf_layout import PDF_LAYOUT_WARNING
                 try:
-                    save_formatted_pdf(project, engine, stage, restored=restored, plain=plain)
+                    save_formatted_pdf(project, engine, stage, restored=restored, plain=plain,
+                                       content_only=restored)
                     messages += (PDF_LAYOUT_WARNING,)
                 except (EngineIssue, RuntimeError, ValueError, TypeError, OSError) as exc:
                     stage.unlink(missing_ok=True)
@@ -410,7 +419,8 @@ def save_local_delivery(project, engine, target, root, *, restored, clipboard=Fa
                 from .pdf_formatted import save_formatted_pdf, LAYOUT_WARNING, FALLBACK_WARNING, fallback_diagnostic
                 if origin_fmt in {".docx", ".md", ".paste"}:
                     try:
-                        save_formatted_pdf(project, engine, stage, restored=restored, plain=plain)
+                        save_formatted_pdf(project, engine, stage, restored=restored, plain=plain,
+                                       content_only=restored)
                         messages += (LAYOUT_WARNING,)
                     except (EngineIssue, RuntimeError, ValueError, TypeError, OSError) as exc:
                         stage.unlink(missing_ok=True)
@@ -420,7 +430,8 @@ def save_local_delivery(project, engine, target, root, *, restored, clipboard=Fa
                     write_local_pdf([plain], stage)
                     messages += (CONVERT_WARNING,)
             elif fmt == ".md" and origin_fmt not in {".md", ".paste"}:
-                markdown, converted = conversion_markdown(project, engine, restored=restored)
+                markdown, converted = conversion_markdown(project, engine, restored=restored,
+                                                        content_only=restored)
                 _write_text(markdown, stage)
                 if not converted:
                     messages += (CONVERT_WARNING,)
@@ -434,10 +445,6 @@ def save_local_delivery(project, engine, target, root, *, restored, clipboard=Fa
                 from .clipboard_save import _word
                 try:
                     html = checked_pdf_html(project, engine, restored=restored)
-                    if restored:
-                        header = "".join("<p>" + escape(x) + "</p>"
-                                         for x in RESTORED_WARNING.splitlines() if x.strip())
-                        html = html.replace("<body>", "<body>" + header, 1)
                     _word(html, stage)
                     messages += (PDF_LAYOUT_WARNING,)
                 except (EngineIssue, RuntimeError, ValueError, TypeError, OSError):
@@ -454,9 +461,10 @@ def save_local_delivery(project, engine, target, root, *, restored, clipboard=Fa
                 try:
                     if clipboard or (origin_fmt in {".paste", ".md"} and fmt in {".docx", ".md"}):
                         from .clipboard_save import save_clipboard_document
-                        save_clipboard_document(project, engine, stage, root, restored=restored)
+                        save_clipboard_document(project, engine, stage, root, restored=restored,
+                                                content_only=restored)
                     elif restored:
-                        save_formatted_restoration(project, engine, stage, root)
+                        save_formatted_restoration(project, engine, stage, root, content_only=True)
                     elif fmt == ".pdf":
                         from .pdf_text import write_local_pdf
                         write_local_pdf([plain], stage)
@@ -491,12 +499,16 @@ def save_local_delivery(project, engine, target, root, *, restored, clipboard=Fa
             # confidential values from metadata into the visible report.
             output = load_document(stage, answer=True)
             messages = tuple(dict.fromkeys(messages + tuple(audit_messages(output))))
-            _append_report(stage, messages)
+            if not restored:
+                _append_report(stage, messages)
         # Revalidate input and result before the final exclusive publication.
         if restored:
-            if checked_restored_text(project, engine) != plain or restoration_warnings(project) != initial_messages:
+            if (checked_restored_text(project, engine, content_only=True) != plain
+                    or restoration_warnings(project) != initial_messages):
                 raise EngineIssue("Результат изменился перед записью.")
         elif prepare_masked(project, engine) != delivery:
             raise EngineIssue("Результат изменился перед записью.")
         _publish(stage, target)
+    if warnings_out is not None:
+        warnings_out.extend(dict.fromkeys(messages))
     return target

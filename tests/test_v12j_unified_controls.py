@@ -73,14 +73,20 @@ class UnifiedControls(unittest.TestCase):
         for fmt in (".docx",".paste"):
             with self.subTest(fmt=fmt):
                 self.answer(fmt)
-                with patch.object(self.window,"_confirm_restoration_risk",return_value=True):
+                with patch.object(self.window,"_confirm_restoration_risk",return_value=True), \
+                     patch.object(QMessageBox,"information") as notice:
                     self.window.restored.buttons["Копировать"].click()
+                notice.assert_called_once()
+                self.assertIn("!*!*! ",self.window.restored.status.text())
+                self.assertIn("Служебные предупреждения только в приложении",self.window.restored.status.text())
                 mime = QApplication.clipboard().mimeData()
                 self.assertIn("sample@example.test",mime.text())
                 self.assertNotIn(self.token,mime.text())
                 self.assertNotIn("**sample",mime.text())
-                self.assertIn("!*!*! ",mime.text())
-                self.assertNotIn(COPY_FALLBACK,mime.text())
+                self.assertNotIn("!*!*! ",mime.text())
+                self.assertNotIn("!*!*! ",mime.html())
+                self.assertNotIn("НЕПРОВЕРЕННЫЙ РЕЗУЛЬТАТ",mime.text())
+                self.assertNotIn(COPY_FALLBACK,self.window.restored.status.text())
                 self.assertIn("sample@example.test",mime.html())
                 if fmt == ".docx":
                     self.assertIn("<table",mime.html())
@@ -111,12 +117,17 @@ class UnifiedControls(unittest.TestCase):
                 self.assertTrue(out.is_file())
                 text = load_document(out,answer=True)["text"]
                 self.assertIn("sample@example.test",text)
-                self.assertIn("!*!*! ",text)
+                self.assertNotIn("!*!*! ",text)
+                self.assertNotIn("НЕПРОВЕРЕННЫЙ РЕЗУЛЬТАТ",text)
+                self.assertIn("!*!*! ",self.window.restored.status.text())
 
     def test_fallback_is_explicit(self):
         self.answer(".docx")
+        messages = []
         with patch("pii_shield_windows.clipboard_views.restored_html",side_effect=ValueError("test")):
-            plain, html = restored_clipboard(self.store.current(),self.window.engine)
-        self.assertIn(COPY_FALLBACK,plain)
+            plain, html = restored_clipboard(self.store.current(),self.window.engine,
+                                             warnings_out=messages)
+        self.assertNotIn(COPY_FALLBACK,plain)
         self.assertIn("sample@example.test",plain)
-        self.assertIn(COPY_FALLBACK,html)
+        self.assertNotIn(COPY_FALLBACK,html)
+        self.assertIn(COPY_FALLBACK,messages)

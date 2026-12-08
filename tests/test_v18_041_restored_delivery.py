@@ -44,8 +44,11 @@ class RestoredDelivery(unittest.TestCase):
 
     def test_existing_warning_preserved_in_all_outputs(self):
         p=self.store.current()
-        plain,html=restored_clipboard(p,self.w.engine)
-        self.assertNotIn(COPY_FALLBACK,plain)
+        messages = []
+        plain,html=restored_clipboard(p,self.w.engine,warnings_out=messages)
+        self.assertNotIn(COPY_FALLBACK,messages)
+        self.assertEqual(plain.count(WARNING_MARKER),1)
+        self.assertEqual(html.count(WARNING_MARKER),1)
         self.assertIn("<table",html)
         self.assertIn(self.warning,plain)
         self.assertEqual(plain.count(self.warning),1)
@@ -54,27 +57,30 @@ class RestoredDelivery(unittest.TestCase):
         for ext in (".docx",".pdf",".md",".txt"):
             with self.subTest(ext=ext):
                 out=self.root/("result"+ext)
-                save_local_delivery(p,self.w.engine,out,self.store.root,restored=True)
+                messages = []
+                save_local_delivery(p,self.w.engine,out,self.store.root,restored=True,warnings_out=messages)
                 if ext==".docx":
                     doc=Document(out)
                     self.assertEqual(len(doc.tables),1)
                     text="\n".join(x.text for x in doc.paragraphs)
-                    self.assertNotIn(DOCX_FALLBACK,text)
+                    self.assertNotIn(DOCX_FALLBACK,messages)
                 elif ext==".pdf":
                     with fitz.open(out) as doc:
                         text="\n".join(x.get_text() for x in doc)
                         self.assertTrue(any(x.get_drawings() for x in doc))
-                    self.assertNotIn(FALLBACK_WARNING,text)
+                    self.assertNotIn(FALLBACK_WARNING,messages)
                 else:
                     text=out.read_text(encoding="utf-8")
                     if ext==".txt":
-                        self.assertNotIn(TXT_FALLBACK,text)
+                        self.assertNotIn(TXT_FALLBACK,messages)
                         self.assertNotIn("| --- |",text)
                         self.assertNotIn("**Контакт",text)
                     else:
                         self.assertIn("# Сводка",text)
                         self.assertIn("| --- |",text)
                 self.assertEqual(text.count(self.warning),1)
+                self.assertEqual(text.count(WARNING_MARKER),1)
+                self.assertNotIn("НЕПРОВЕРЕННЫЙ РЕЗУЛЬТАТ",text)
                 self.assertNotIn(self.token,text)
 
     def test_expanded_editor_shares_content(self):

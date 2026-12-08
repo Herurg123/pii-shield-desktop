@@ -147,17 +147,18 @@ class NewDocumentRestoration(unittest.TestCase):
                     with self.assertRaises(EngineIssue):
                         save_formatted_restoration(p,self.engine,out,root/"vault")
                     self.assertEqual(path.read_bytes(),original)
-                # Штатная выдача с отчётом и защитой от перезаписи.
+                # Штатная выдача: отчёт отдельно, защита от перезаписи прежняя.
                 final=root/("local"+(".txt" if suffix==".paste" else suffix))
-                save_local_delivery(p,self.engine,final,root/"vault",restored=True)
+                messages = []
+                save_local_delivery(p,self.engine,final,root/"vault",restored=True,warnings_out=messages)
                 saved=load_document(final,answer=True)["text"]
                 self.assertEqual(saved.count(IP),2)
                 self.assertEqual(saved.count(EMAIL),1)
-                # A PDF can wrap the report between words; no changes to
-                # restored values or exact count assertions above.
-                summary_text=" ".join(saved.split()) if suffix==".pdf" else saved
+                summary_text="\n".join(messages)
                 self.assertIn("Восстановлено вхождений: 3",summary_text)
                 self.assertIn("Проблемных фрагментов: 0",summary_text)
+                self.assertNotIn("Восстановлено вхождений:",saved)
+                self.assertNotIn("НЕПРОВЕРЕННЫЙ РЕЗУЛЬТАТ",saved)
                 self.assertNotIn(self.ip,saved)
                 self.assertNotIn(self.mail,saved)
                 data=final.read_bytes()

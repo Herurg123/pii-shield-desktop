@@ -70,8 +70,10 @@ class ExactDocx(unittest.TestCase):
         html=restored_html(self.p,self.engine)
         self.assertEqual(BeautifulSoup(html,"html.parser").strong.get_text(),EMAIL)
         out=self.root/"restored.docx"
-        save_local_delivery(self.p,self.engine,out,self.root/"vault",restored=True)
+        messages = []
+        save_local_delivery(self.p,self.engine,out,self.root/"vault",restored=True,warnings_out=messages)
         doc=Document(out)
+        self.assertNotIn(DOCX_FALLBACK,messages)
         runs=doc.paragraphs[0].runs
         self.assertEqual([r.text for r in runs],["Contact: ",EMAIL,""," e-mail"])
         self.assertTrue(runs[1].bold)

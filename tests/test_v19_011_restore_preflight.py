@@ -64,6 +64,9 @@ class RestorePreflight(unittest.TestCase):
             text = "\n".join(page.get_text() for page in doc)
         self.assertEqual(text.count("sample@example.test"), 2)
         self.assertNotIn(self.token, text)
+        self.assertNotIn("!*!*! ", text)
+        self.assertNotIn("НЕПРОВЕРЕННЫЙ РЕЗУЛЬТАТ", text)
+        self.assertIn("!*!*! ", self.w.restored.status.text())
         self.assertEqual(self.store.snapshot(), before)
 
     def test_pdf_button_saves_restored_text(self):
@@ -77,6 +80,8 @@ class RestorePreflight(unittest.TestCase):
              patch.object(QMessageBox, "warning", side_effect=AssertionError("unexpected rejection")):
             self.w.copy_restored()
         self.assertEqual(QApplication.clipboard().text().count("sample@example.test"), 2)
+        self.assertNotIn("!*!*! ", QApplication.clipboard().text())
+        self.assertIn("!*!*! ", self.w.restored.status.text())
         with patch.object(QDialog, "exec", return_value=0):
             self.w.preview_restored()
         with self.assertRaises(EngineIssue):

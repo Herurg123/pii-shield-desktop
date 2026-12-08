@@ -23,7 +23,7 @@ class FormattedPDF(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def check_layout(self, path, value):
+    def check_layout(self, path, value, *, restored=False):
         with fitz.open(path) as doc:
             page = doc[0]
             text = page.get_text()
@@ -35,7 +35,12 @@ class FormattedPDF(unittest.TestCase):
             self.assertGreater(len(sizes), 1)
             self.assertFalse(page.get_image_info())
             self.assertFalse(page.get_links())
-            self.assertIn("сохранено базовое оформление", "\n".join(p.get_text() for p in doc))
+            full = "\n".join(p.get_text() for p in doc)
+            if restored:
+                self.assertNotIn("сохранено базовое оформление", full)
+                self.assertNotIn("НЕПРОВЕРЕННЫЙ РЕЗУЛЬТАТ", full)
+            else:
+                self.assertIn("сохранено базовое оформление", full)
 
     def test_masked_docx_and_restored_markdown(self):
         src = self.root / "source.docx"
@@ -59,8 +64,11 @@ class FormattedPDF(unittest.TestCase):
         p["answer"] = {"format":".paste","path":"","text":text,"sha256":fingerprint(text.encode())}
         p["restoration"] = self.engine.restore("p",p["analysis"],text)
         out = self.root / "restored.pdf"
-        save_local_delivery(p,self.engine,out,self.root/"vault",restored=True)
-        self.check_layout(out,"sample@example.test")
+        messages = []
+        save_local_delivery(p,self.engine,out,self.root/"vault",restored=True,warnings_out=messages)
+        self.check_layout(out,"sample@example.test",restored=True)
+        self.assertTrue(any("сохранено базовое оформление" in x for x in messages))
+        self.assertNotIn(FALLBACK_WARNING,messages)
         result = load_document(out)["text"]
         self.assertNotIn(token,result)
         self.assertNotIn("| --- |",result)

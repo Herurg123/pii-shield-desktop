@@ -99,8 +99,8 @@ def _validate_input(record: dict) -> None:
                           location + "\n\nПовторно загрузите ответ. Данные проекта не изменены.")
 
 
-def checked_restored_text(project: dict | None, engine: PublicDocsMaskedProbe) -> str:
-    """Вернуть ТОЛЬКО непроверенный TXT после повторного анализа и подстановки."""
+def checked_restored_text(project: dict | None, engine: PublicDocsMaskedProbe, *, content_only=False) -> str:
+    """Повторно проверить подстановку; отдельно вернуть документ без служебного отчёта."""
     if not isinstance(project, dict) or not project.get("id"):
         raise EngineIssue("Проект не выбран.")
     if not isinstance(engine, PublicDocsMaskedProbe) or engine.production_export:
@@ -121,6 +121,18 @@ def checked_restored_text(project: dict | None, engine: PublicDocsMaskedProbe) -
             "Подстановка содержит неизвестные, изменённые или непроверенные "
             "токены. Черновик не создаётся."
         )
+    if content_only:
+        # Не фильтруем сохранённый результат по маркерам: они могут быть
+        # частью настоящего ответа. Повторяем те же подстановки без пометок.
+        from pii_shield import Vault
+        from .token_restore import restore_exact
+        body, counts, unknown, altered = restore_exact(
+            project["answer"]["text"], Vault.from_dict(analysis["vault"]), warnings=False)
+        if (not body.strip() or dict(counts) != result["token_counts"]
+                or sorted(unknown) != result["unknown_tokens"]
+                or sorted(altered) != result["altered_tokens"]):
+            raise EngineIssue("Содержимое документа не совпало с проверкой восстановления.")
+        return body
     return RESTORED_WARNING + result["restored"]
 
 

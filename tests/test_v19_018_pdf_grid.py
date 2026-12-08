@@ -48,9 +48,11 @@ class GridLayout(unittest.TestCase):
         p.update(answer=answer,restoration=self.engine.restore("p",p["analysis"],answer["text"]))
         src.unlink()
         out=self.root/"restored.pdf"
-        save_local_delivery(p,self.engine,out,self.root/"vault",restored=True)
+        messages = []
+        save_local_delivery(p,self.engine,out,self.root/"vault",restored=True,warnings_out=messages)
         text=load_document(out,answer=True)["text"]
-        self.assertNotIn(FALLBACK_WARNING," ".join(text.split()))
+        self.assertNotIn(FALLBACK_WARNING,messages)
+        self.assertNotIn("НЕПРОВЕРЕННЫЙ РЕЗУЛЬТАТ",text)
         self.assertNotIn(token,text)
         self.assertEqual(self.cell_values(out),[[["First","sample@example.test"],
             ["Repeat","sample@example.test"],["Full width"],["Last","sample@example.test"]],

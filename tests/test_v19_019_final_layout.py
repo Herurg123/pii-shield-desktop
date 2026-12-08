@@ -70,15 +70,18 @@ class FinalLayout(unittest.TestCase):
             self.assertEqual(BeautifulSoup(html,"html.parser").find("td",colspan="2").get_text(),NOTE)
             for ext in (".pdf",".docx",".md"):
                 out=root/("restored"+ext)
-                save_local_delivery(p,engine,out,root/"vault",restored=True)
+                messages = []
+                save_local_delivery(p,engine,out,root/"vault",restored=True,warnings_out=messages)
                 text=load_document(out,answer=True)["text"]
                 self.assertEqual(text.count(EMAIL),2)
                 self.assertEqual(text.count(NOTE),1)
                 self.assertNotIn(email_token,text)
                 self.assertNotIn(manual_token,text)
-                self.assertNotIn(FALLBACK_WARNING," ".join(text.split()))
+                self.assertNotIn(FALLBACK_WARNING,messages)
+                self.assertNotIn("НЕПРОВЕРЕННЫЙ РЕЗУЛЬТАТ",text)
                 if ext==".docx":
                     self.assertEqual(Document(out).tables[0].cell(2,0).grid_span,2)
                 if ext==".md":
-                    self.assertIn(MD_LAYOUT_WARNING,text)
+                    self.assertNotIn(MD_LAYOUT_WARNING,text)
+                    self.assertIn(MD_LAYOUT_WARNING,messages)
                     self.assertIn("|",text)

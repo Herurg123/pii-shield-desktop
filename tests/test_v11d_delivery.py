@@ -120,14 +120,19 @@ class DeliveryTests(unittest.TestCase):
                 else:
                     src.write_text(token, encoding="utf-8")
                 self.reply(p, load_document(src, answer=True))
-                save_local_delivery(p, self.engine, out, self.root / "vault", restored=True)
+                messages = []
+                save_local_delivery(p, self.engine, out, self.root / "vault", restored=True,
+                                    warnings_out=messages)
                 text = load_document(out, answer=True)["text"]
-                self.assertIn(WARNING_MARKER, text)
+                self.assertNotIn(WARNING_MARKER, text)
+                self.assertNotIn("НЕПРОВЕРЕННЫЙ РЕЗУЛЬТАТ", text)
+                self.assertTrue(any(x.startswith(WARNING_MARKER) for x in messages))
+                self.assertTrue(any("Подстановка:" in x for x in messages))
                 self.assertIn("sample@example.test", text)
                 self.assertNotIn(token, text)
                 if suffix == ".xlsx":
                     wb = load_workbook(out)
-                    self.assertTrue(any("PII-предупреждения" in s for s in wb.sheetnames))
+                    self.assertFalse(any("PII-предупреждения" in s for s in wb.sheetnames))
                     wb.close()
 
     def test_partial_and_audit_in_restored_text(self):

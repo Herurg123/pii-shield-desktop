@@ -43,12 +43,16 @@ class PdfUnicode(unittest.TestCase):
                        "sha256": fingerprint(answer.encode("utf-8"))}
         p["restoration"] = self.engine.restore("p", p["analysis"], answer)
         out = self.root / "restored.pdf"
-        save_local_delivery(p, self.engine, out, self.root / "vault", restored=True)
+        messages = []
+        save_local_delivery(p, self.engine, out, self.root / "vault", restored=True,
+                            warnings_out=messages)
         result = load_document(out, answer=True)["text"]
         self.assertIn("10 000 ₽", result)
         self.assertEqual(result.count("sample@example.test"), 1)
         self.assertIn(token + "a", result)
-        self.assertIn(WARNING_MARKER, result)
+        self.assertNotIn(WARNING_MARKER, result)
+        self.assertNotIn("НЕПРОВЕРЕННЫЙ РЕЗУЛЬТАТ", result)
+        self.assertTrue(any("псевдоним" in x.lower() or "токен" in x.lower() for x in messages))
 
     def test_no_font_no_output(self):
         path = self.root / "unavailable.pdf"

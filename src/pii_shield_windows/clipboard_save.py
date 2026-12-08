@@ -165,7 +165,7 @@ def _word(html, output):
         raise EngineIssue("При преобразовании в DOCX изменился видимый текст.")
 
 
-def save_clipboard_document(project, engine, target, store_root, *, restored=False):
+def save_clipboard_document(project, engine, target, store_root, *, restored=False, content_only=False):
     record=project.get("answer" if restored else "source") or {}
     if record.get("format") not in {".paste",".md"}:
         raise EngineIssue("Эта операция доступна для вставленного текста и MD.")
@@ -178,7 +178,8 @@ def save_clipboard_document(project, engine, target, store_root, *, restored=Fal
     for item in (project.get("source") or {},project.get("answer") or {}):
         if item.get("path") and resolved==Path(item["path"]).resolve():
             raise EngineIssue("Нельзя перезаписывать исходник или ответ.")
-    plain,html=(formatted_answer if restored else formatted_mask)(project,engine)
+    plain,html=(formatted_answer(project, engine, content_only=content_only)
+                if restored else formatted_mask(project, engine))
     with tempfile.TemporaryDirectory(prefix=".pii-clipboard-",dir=target.parent) as folder:
         output=Path(folder)/("result"+target.suffix.lower())
         if output.suffix==".md":

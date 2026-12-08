@@ -303,7 +303,7 @@ def write_formatted_html(html, output, *, expected_visible=None, expected_tokens
     return output
 
 
-def save_formatted_pdf(project, engine, output, *, restored, plain):
+def save_formatted_pdf(project, engine, output, *, restored, plain, content_only=False):
     from .format_views import restored_html
     from .manual_review import effective_analysis
     from .formatted_export import _masked_units
@@ -315,7 +315,7 @@ def save_formatted_pdf(project, engine, output, *, restored, plain):
     if fmt == ".pdf":
         from .pdf_layout import checked_pdf_html
         html = checked_pdf_html(project, engine, restored=restored)
-        if restored:
+        if restored and not content_only:
             header = "".join("<p>" + escape(line) + "</p>"
                              for line in RESTORED_WARNING.splitlines() if line.strip())
             html = html.replace("<body>", "<body>" + header, 1)
@@ -323,8 +323,8 @@ def save_formatted_pdf(project, engine, output, *, restored, plain):
                                     expected_tokens=plain, check_structure=True)
     if fmt == ".docx":
         if restored:
-            html = restored_html(project, engine)
-            expected = project["restoration"]["restored"]
+            html = restored_html(project, engine, content_only=content_only)
+            expected = plain if content_only else project["restoration"]["restored"]
         else:
             effective, _ = effective_analysis(project)
             try:
@@ -337,7 +337,7 @@ def save_formatted_pdf(project, engine, output, *, restored, plain):
         _, visible, _ = _clean_html(html)
         if _norm(visible) != _norm(expected):
             raise PdfFormatIssue("PDF-DOCX-TEXT", "PDF: текст DOCX не соответствует форматированному представлению.")
-        if restored:
+        if restored and not content_only:
             header = "".join("<p>" + escape(line) + "</p>"
                              for line in RESTORED_WARNING.splitlines() if line.strip())
             html = html.replace("<body>", "<body>" + header, 1)
@@ -345,8 +345,8 @@ def save_formatted_pdf(project, engine, output, *, restored, plain):
         # Используем тот же проверенный рендер, что и при экспорте DOCX.
         # Для plain text без разметки остаётся прежняя точная текстовая запись.
         if restored:
-            html = restored_html(project, engine)
-            reference = _render(project["restoration"]["restored"])
+            html = restored_html(project, engine, content_only=content_only)
+            reference = _render(plain if content_only else project["restoration"]["restored"])
         else:
             html = _render(plain)
             reference = html
@@ -357,7 +357,7 @@ def save_formatted_pdf(project, engine, output, *, restored, plain):
         soup = BeautifulSoup(html,"html.parser")
         if not soup.find(["h1","h2","h3","h4","h5","h6","table","ul","ol","strong","b","em","i"]) and not re.search(r"font-weight\s*:\s*(?:bold|[6-9]00)|font-style\s*:\s*italic",html,re.I):
             raise EngineIssue("PDF: нет форматируемых элементов.")
-        if restored:
+        if restored and not content_only:
             # Qt HTML имеет атрибуты body; вставляем только безопасный текст.
             header = "".join("<p>" + escape(line) + "</p>"
                              for line in RESTORED_WARNING.splitlines() if line.strip())

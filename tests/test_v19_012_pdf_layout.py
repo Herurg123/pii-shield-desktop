@@ -89,13 +89,18 @@ class PdfLayout(unittest.TestCase):
         self.reply()
         self.src.unlink()
         self.assert_table(restored_html(self.p,self.engine),EMAIL)
-        plain,html = restored_clipboard(self.p,self.engine)
+        messages = []
+        plain,html = restored_clipboard(self.p,self.engine,warnings_out=messages)
         self.assert_table(html,EMAIL)
         self.assertNotIn(self.token,plain)
-        self.assertIn(PDF_LAYOUT_WARNING,plain)
+        self.assertNotIn(PDF_LAYOUT_WARNING,plain)
+        self.assertIn(PDF_LAYOUT_WARNING,messages)
         out = self.root / "restored.docx"
-        save_local_delivery(self.p,self.engine,out,self.root/"vault",restored=True)
+        messages = []
+        save_local_delivery(self.p,self.engine,out,self.root/"vault",restored=True,warnings_out=messages)
         doc = Document(out)
+        self.assertIn(PDF_LAYOUT_WARNING,messages)
+        self.assertNotIn(PDF_LAYOUT_WARNING,"\n".join(p.text for p in doc.paragraphs))
         self.assertEqual(len(doc.tables),1)
         self.assertEqual(doc.tables[0].cell(1,1).text,EMAIL)
         self.assertEqual(doc.tables[0].cell(2,1).text,EMAIL)
@@ -117,8 +122,10 @@ class PdfLayout(unittest.TestCase):
         self.reply(column_order=True)
         with self.assertRaises(EngineIssue):
             checked_pdf_html(self.p,self.engine,restored=True)
-        plain,html = restored_clipboard(self.p,self.engine)
-        self.assertIn(COPY_FALLBACK,plain)
+        messages = []
+        plain,html = restored_clipboard(self.p,self.engine,warnings_out=messages)
+        self.assertNotIn(COPY_FALLBACK,plain)
+        self.assertIn(COPY_FALLBACK,messages)
         self.assertNotIn("<table",html)
         self.assertEqual(plain.count(EMAIL),2)
 

@@ -26,14 +26,14 @@ FORMATS = frozenset({".docx", ".xlsx", ".csv", ".md", ".txt"})
 RESTORE_FORMATS = FORMATS | {".pdf"}
 
 
-def _restored_units(units, vault, *, warnings=False, no_tokens=False, edits=None):
+def _restored_units(units, vault, *, warnings=False, no_tokens=False, edits=None, allow_unresolved=False):
     result, total = [], Counter()
     for unit in units:
         plan=[] if edits is not None else None
         value, counts, unknown, altered = restore_exact(unit, vault, warnings=warnings, edits=plan)
         if edits is not None:
             edits.append(plan)
-        if (unknown or altered) and not warnings:
+        if (unknown or altered) and not (warnings or allow_unresolved):
             raise EngineIssue("В одной из текстовых единиц есть неизвестный или изменённый тег.")
         result.append(value)
         total.update(counts)
@@ -48,13 +48,21 @@ def _csv_rows(text, delimiter):
     return list(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, strict=True))
 
 
-def _write_and_check(source_path, raw, output, answer, vault, report):
+def _write_and_check(source_path, raw, output, answer, vault, report, *, content_only=False):
     warnings = bool(report.get("partial_result"))
     no_tokens = report["restored"].startswith(NO_TOKENS_WARNING)
     def restored_units(units, *, edits=None):
-        expected, counts = _restored_units(units, vault, warnings=warnings, no_tokens=no_tokens, edits=edits)
+        expected, counts = _restored_units(
+            units, vault, warnings=warnings, no_tokens=no_tokens,
+            edits=None if content_only else edits)
         if sum(x.count(WARNING_MARKER) for x in expected) != report["restored"].count(WARNING_MARKER):
             raise EngineIssue("Предупреждения не совпали с отчётом. Сохраните локальный TXT.")
+        if content_only:
+            body, clean_counts = _restored_units(
+                units, vault, allow_unresolved=warnings, edits=edits)
+            if clean_counts != counts:
+                raise EngineIssue("Не совпало число подстановок без служебных пометок.")
+            return body, clean_counts
         return expected, counts
     fmt = answer["format"]
     if fmt in {".md", ".txt"}:
@@ -127,14 +135,14 @@ def _write_and_check(source_path, raw, output, answer, vault, report):
     return counts
 
 
-def save_formatted_restoration(project, engine, target, store_root):
+def save_formatted_restoration(project, engine, target, store_root, *, content_only=False):
     """Выдать новый файл в формате ответа, не подменяя исходный файл/Vault.
 
     Требуется сохранённый результат предыдущей проверки. Неизвестный тег,
     несоответствие счётчиков, повреждение структуры или ошибка записи
     блокируют выпуск. Для старых Vault допустим только локальный тест.
     """
-    checked_restored_text(project, engine)
+    checked_restored_text(project, engine, content_only=content_only)
     answer = project["answer"]
     fmt = answer.get("format")
     target = Path(target)
@@ -164,7 +172,8 @@ def save_formatted_restoration(project, engine, target, store_root):
             if fresh.get(key) != answer.get(key):
                 raise EngineIssue("Ответ не соответствует сохранённой проверке.")
         output = root / ("result" + fmt)
-        counts = _write_and_check(source_path, raw, output, fresh, vault, report)
+        counts = _write_and_check(source_path, raw, output, fresh, vault, report,
+                                  content_only=content_only)
         if dict(counts) != report["token_counts"]:
             raise EngineIssue("Число подстановок в файле не совпадает с отчётом.")
         if fingerprint(read_document_bytes(source_path)) != answer["sha256"]:

@@ -24,8 +24,8 @@ def save_choices(fmt):
     return preferred, ";;".join(formats[x] for x in ordered)
 
 
-def restored_html(project, engine):
-    checked_restored_text(project, engine)
+def restored_html(project, engine, *, content_only=False):
+    plain = checked_restored_text(project, engine, content_only=content_only)
     record = project["answer"]
     analysis, _ = effective_analysis(project)
     vault = Vault.from_dict(analysis["vault"])
@@ -36,20 +36,29 @@ def restored_html(project, engine):
         return checked_pdf_html(project, engine, restored=True)
     if record["format"] == ".docx":
         edits=[]
-        units, counts = _restored_units(record["units"], vault, warnings=True, no_tokens=no_tokens,edits=edits)
+        units, counts = _restored_units(
+            record["units"], vault, warnings=True, no_tokens=no_tokens,
+            edits=None if content_only else edits)
         if dict(counts) != report["token_counts"] or "\n".join(units) != report["restored"]:
             raise EngineIssue("Текст DOCX не совпал с отчётом восстановления.")
+        if content_only:
+            units, counts = _restored_units(
+                record["units"], vault, allow_unresolved=bool(report.get("partial_result")),
+                edits=edits)
+            if dict(counts) != report["token_counts"] or "\n".join(units) != plain:
+                raise EngineIssue("Текст DOCX без служебных пометок не совпал с подстановкой.")
         return docx_html(record, units,edits=edits)
     if record["format"] in {".paste", ".md"}:
-        return _render(record["text"], vault=vault, warnings=True, no_tokens=no_tokens)
+        return _render(record["text"], vault=vault, warnings=not content_only,
+                       no_tokens=no_tokens and not content_only)
     raise EngineIssue("Форматированный просмотр не поддерживается.")
 
 
-def conversion_markdown(project, engine, *, restored):
+def conversion_markdown(project, engine, *, restored, content_only=False):
     record = project["answer" if restored else "source"]
     if restored:
-        checked_restored_text(project, engine)
-        plain = project["restoration"]["restored"]
+        checked = checked_restored_text(project, engine, content_only=content_only)
+        plain = checked if content_only else project["restoration"]["restored"]
     else:
         from .delivery import prepare_masked
         plain = prepare_masked(project, engine).text
@@ -64,7 +73,7 @@ def conversion_markdown(project, engine, *, restored):
     if record["format"] == ".docx":
         try:
             if restored:
-                html = restored_html(project, engine)
+                html = restored_html(project, engine, content_only=content_only)
             else:
                 analysis, _ = effective_analysis(project)
                 html = masked_docx_html(record,project,analysis)
@@ -85,7 +94,7 @@ def conversion_markdown(project, engine, *, restored):
 TXT_CONVERT = WARNING_MARKER + "TXT содержит видимый текст Markdown без оформления; переносы строк могут отличаться."
 TXT_FALLBACK = WARNING_MARKER + "Не удалось подтвердить чистый TXT. Сохранён исходный текст с разметкой."
 
-def plain_text_conversion(project, engine, plain, *, restored):
+def plain_text_conversion(project, engine, plain, *, restored, content_only=False):
     """Только локальная конверсия: проверенный видимый текст из рендера.
     
     Не скрываем URL, HTML или комментарии: при таких конструкциях оставляем
@@ -102,11 +111,11 @@ def plain_text_conversion(project, engine, plain, *, restored):
     def issues(text):
         digest = fingerprint(text.encode("utf-8"))
         return audit_messages({"format":".md","sha256":digest,"document_audit":audit_text(text,".md",digest)})
-    body = project["restoration"]["restored"] if restored else plain
+    body = project["restoration"]["restored"] if restored and not content_only else plain
     try:
         if issues(record["text"]) or issues(body):
             return plain, (TXT_FALLBACK,)
-        html = restored_html(project, engine) if restored else _render(body)
+        html = restored_html(project, engine, content_only=content_only) if restored else _render(body)
         doc = _LocalDocument()
         doc.setHtml(html)
         visible = doc.toPlainText()
@@ -118,7 +127,7 @@ def plain_text_conversion(project, engine, plain, *, restored):
             return plain, (TXT_FALLBACK,)
         # Содержимое берётся из того же проверенного рендера, что в
         # предпросмотре. Никаких замен в восстановленных значениях.
-        return (RESTORED_WARNING if restored else "") + visible, (TXT_CONVERT,)
+        return (RESTORED_WARNING if restored and not content_only else "") + visible, (TXT_CONVERT,)
     except (EngineIssue, RuntimeError, ValueError, TypeError, OSError):
         return plain, (TXT_FALLBACK,)
 
