@@ -109,7 +109,9 @@ class Stage29B(unittest.TestCase):
         self.assertEqual(self.engine.restore(p["id"], after, after["masked"], mode="original")["restored"], src["text"])
         from pii_shield_windows.delivery import save_local_delivery, DOCX_FALLBACK
         target = self.root / "masked.docx"
-        save_local_delivery(updated, self.engine, target, self.root / "vault", restored=False)
+        messages = []
+        save_local_delivery(updated, self.engine, target, self.root / "vault", restored=False,warnings_out=messages)
+        self.assertNotIn(DOCX_FALLBACK,messages)
         result = Document(target)
         self.assertEqual(len(result.tables), 1)
         self.assertEqual(result.tables[0].cell(0,1).text, _masked_units(src, updated, after)[1])

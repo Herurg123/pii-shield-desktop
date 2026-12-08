@@ -36,11 +36,8 @@ class FormattedPDF(unittest.TestCase):
             self.assertFalse(page.get_image_info())
             self.assertFalse(page.get_links())
             full = "\n".join(p.get_text() for p in doc)
-            if restored:
-                self.assertNotIn("сохранено базовое оформление", full)
-                self.assertNotIn("НЕПРОВЕРЕННЫЙ РЕЗУЛЬТАТ", full)
-            else:
-                self.assertIn("сохранено базовое оформление", full)
+            self.assertNotIn("сохранено базовое оформление", full)
+            self.assertNotIn("НЕПРОВЕРЕННЫЙ РЕЗУЛЬТАТ", full)
 
     def test_masked_docx_and_restored_markdown(self):
         src = self.root / "source.docx"
@@ -57,7 +54,10 @@ class FormattedPDF(unittest.TestCase):
         p = {"id":"p","source":source,"analysis":self.engine.scan("p",source)}
         token = p["analysis"]["entities"][0]["token"]
         out = self.root / "masked.pdf"
-        save_local_delivery(p,self.engine,out,self.root/"vault",restored=False)
+        messages = []
+        save_local_delivery(p,self.engine,out,self.root/"vault",restored=False,warnings_out=messages)
+        self.assertTrue(any("сохранено базовое оформление" in x for x in messages))
+        self.assertNotIn(FALLBACK_WARNING,messages)
         self.check_layout(out,token)
         self.assertNotIn("sample@example.test",load_document(out)["text"])
         text = "# Сводка\n\n| Поле | Значение |\n| --- | --- |\n| Почта | " + token + " |\n\n**Сумма:** 10 000 ₽\n\n- Проверить"
@@ -92,9 +92,11 @@ class FormattedPDF(unittest.TestCase):
         text = "# Сводка\n\nПочта: sample@example.test"
         src = {"format":".paste","path":"","text":text,"sha256":fingerprint(text.encode())}
         p = {"id":"p","source":src,"analysis":self.engine.scan("p",src)}
+        messages = []
         with patch("pii_shield_windows.pdf_formatted.save_formatted_pdf",side_effect=EngineIssue("Тест")):
-            save_local_delivery(p,self.engine,out,self.root/"vault",restored=False)
-        self.assertIn("Не удалось подтвердить форматированный PDF",load_document(out)["text"])
+            save_local_delivery(p,self.engine,out,self.root/"vault",restored=False,warnings_out=messages)
+        self.assertNotIn("Не удалось подтвердить форматированный PDF",load_document(out)["text"])
+        self.assertIn(FALLBACK_WARNING,messages)
 
     def test_scoped_tokens_with_ff_keep_pdf_text_and_table(self):
         for scope in ("f"*24,"bcffbda407286ce5dca4ede8","ff"+"0123456789abcdef"+"abcdef"):
@@ -161,7 +163,9 @@ class FormattedPDF(unittest.TestCase):
         self.assertIsNotNone(merged)
         self.assertEqual(merged.get_text(),"Общее поле")
         out=self.root/"merged.pdf"
-        save_local_delivery(p,self.engine,out,self.root/"vault",restored=False)
+        messages = []
+        save_local_delivery(p,self.engine,out,self.root/"vault",restored=False,warnings_out=messages)
+        self.assertNotIn(FALLBACK_WARNING,messages)
         text=load_document(out)["text"]
         self.assertNotIn(FALLBACK_WARNING," ".join(text.split()))
         self.assertNotIn("sample@example.test",text)
@@ -177,10 +181,14 @@ class FormattedPDF(unittest.TestCase):
         src={"format":".paste","path":"","text":text,"sha256":fingerprint(text.encode())}
         p={"id":"p","source":src,"analysis":self.engine.scan("p",src)}
         out=self.root/"diagnostic.pdf"
+        messages = []
         with patch("pii_shield_windows.pdf_formatted.save_formatted_pdf",
                    side_effect=PdfFormatIssue("PDF-GRID","SYNTHETIC_PRIVATE_DETAIL")):
-            save_local_delivery(p,self.engine,out,self.root/"vault",restored=False)
+            save_local_delivery(p,self.engine,out,self.root/"vault",restored=False,warnings_out=messages)
         saved=" ".join(load_document(out)["text"].split())
-        self.assertIn(FALLBACK_WARNING,saved)
-        self.assertIn("PDF-GRID",saved)
+        self.assertNotIn(FALLBACK_WARNING,saved)
+        self.assertNotIn("PDF-GRID",saved)
+        self.assertIn(FALLBACK_WARNING,messages)
+        self.assertTrue(any("PDF-GRID" in x for x in messages))
+        self.assertNotIn("SYNTHETIC_PRIVATE_DETAIL"," ".join(messages))
         self.assertNotIn("SYNTHETIC_PRIVATE_DETAIL",saved)

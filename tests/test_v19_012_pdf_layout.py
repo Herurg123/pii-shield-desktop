@@ -72,12 +72,16 @@ class PdfLayout(unittest.TestCase):
         html = checked_pdf_html(self.p,self.engine,restored=False)
         self.assert_table(html,self.token)
         self.assertNotIn(EMAIL,html)
-        plain, rich = masked_clipboard(self.p,self.engine,d,local=True)
+        messages = []
+        plain, rich = masked_clipboard(self.p,self.engine,d,local=True,warnings_out=messages)
         self.assert_table(rich,self.token)
         self.assertNotIn(EMAIL,plain)
-        self.assertIn(PDF_LAYOUT_WARNING,plain)
+        self.assertNotIn(PDF_LAYOUT_WARNING,plain)
+        self.assertIn(PDF_LAYOUT_WARNING,messages)
         out = self.root / "masked.docx"
-        save_local_delivery(self.p,self.engine,out,self.root/"vault",restored=False)
+        messages = []
+        save_local_delivery(self.p,self.engine,out,self.root/"vault",restored=False,warnings_out=messages)
+        self.assertIn(PDF_LAYOUT_WARNING,messages)
         doc = Document(out)
         self.assertEqual(len(doc.tables),1)
         self.assertEqual(doc.tables[0].cell(1,1).text,self.token)

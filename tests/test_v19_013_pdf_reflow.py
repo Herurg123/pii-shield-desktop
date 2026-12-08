@@ -56,11 +56,8 @@ class PdfReflow(unittest.TestCase):
         with fitz.open(path) as doc:
             text="\n".join(p.get_text() for p in doc)
             normalized = " ".join(text.split())
-            if restored:
-                self.assertNotIn(PDF_LAYOUT_WARNING,normalized)
-                self.assertNotIn("НЕПРОВЕРЕННЫЙ РЕЗУЛЬТАТ",normalized)
-            else:
-                self.assertIn(PDF_LAYOUT_WARNING,normalized)
+            self.assertNotIn(PDF_LAYOUT_WARNING,normalized)
+            self.assertNotIn("НЕПРОВЕРЕННЫЙ РЕЗУЛЬТАТ",normalized)
             self.assertNotIn(FALLBACK_WARNING,normalized)
             # Независимое чтение текста внутри каждой геометрической
             # ячейки, без сортировки отдельных подчёркиваний Table.extract().
@@ -91,7 +88,10 @@ class PdfReflow(unittest.TestCase):
         expected=[[c.replace("sample@example.test",self.token).replace("synthetic note",manual)
                    for c in row] for row in self.rows]
         out=self.root/"masked.pdf"
-        save_local_delivery(self.p,self.engine,out,self.root/"vault",restored=False)
+        messages = []
+        save_local_delivery(self.p,self.engine,out,self.root/"vault",restored=False,warnings_out=messages)
+        self.assertIn(PDF_LAYOUT_WARNING,messages)
+        self.assertNotIn(FALLBACK_WARNING,messages)
         text=self.assert_layout(out,expected)
         self.assertNotIn("sample@example.test",text)
         self.assertNotIn("synthetic note",text)
@@ -135,10 +135,12 @@ class PdfReflow(unittest.TestCase):
 
     def test_failed_geometry_verification_explicit_fallback(self):
         out=self.root/"fallback.pdf"
+        messages = []
         with patch("pii_shield_windows.pdf_formatted._check_pdf_structure",side_effect=EngineIssue("synthetic")) as verifier:
-            save_local_delivery(self.p,self.engine,out,self.root/"vault",restored=False)
+            save_local_delivery(self.p,self.engine,out,self.root/"vault",restored=False,warnings_out=messages)
             verifier.assert_called_once()
         text=load_document(out)["text"]
-        self.assertIn(FALLBACK_WARNING," ".join(text.split()))
+        self.assertNotIn(FALLBACK_WARNING," ".join(text.split()))
+        self.assertIn(FALLBACK_WARNING,messages)
         self.assertEqual(text.count(self.token),7)
         self.assertNotIn("sample@example.test",text)

@@ -1,4 +1,4 @@
-"""Проверки 0.20.012, только синтетические данные."""
+"""Проверки 0.20.013, только синтетические данные."""
 import re
 import tempfile
 import unittest
@@ -324,21 +324,24 @@ class FinalUI(unittest.TestCase):
         project={"id":"p","source":source,"analysis":engine.scan("p",source)}
         token=project["analysis"]["entities"][0]["token"]
         out=self.root/"result.md"
-        save_local_delivery(project,engine,out,self.store.root,restored=False)
+        messages = []
+        save_local_delivery(project,engine,out,self.store.root,restored=False,warnings_out=messages)
         text=out.read_text(encoding="utf-8")
         self.assertIn("# Сводка",text)
         self.assertIn("|",text)
         self.assertIn(token,text)
         self.assertIn("10 000 ₽",text)
-        self.assertIn(MD_LAYOUT_WARNING,text)
+        self.assertNotIn(MD_LAYOUT_WARNING,text)
+        self.assertIn(MD_LAYOUT_WARNING,messages)
         self.assertNotIn(CONVERT_WARNING,text)
+        self.assertNotIn(CONVERT_WARNING,messages)
         self.assertNotIn("sample@example.test",text)
 
     def test_roadmap_and_author_utm(self):
         from bs4 import BeautifulSoup
         from pii_shield_windows.about import ABOUT_HTML
         from pii_shield_windows import __version__
-        self.assertEqual(__version__,"0.20.012")
+        self.assertEqual(__version__,"0.20.013")
         items,height=self.w.notice.roadmap._positions(1000)
         self.assertEqual([i for i,*_ in items],[1,2,3,4,5])
         for _,badge,label,_ in items:

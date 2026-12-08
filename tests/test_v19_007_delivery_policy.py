@@ -58,10 +58,13 @@ class DeliveryPolicy(unittest.TestCase):
         self.assertFalse(d.external_allowed)
         self.assertTrue(any("игнорировано 1" in w for w in d.warnings))
         self.assertTrue(any("обезличено 1" in w for w in d.warnings))
-        plain, html = masked_clipboard(p, self.engine, d, local=False)
-        self.assertIn(LOCAL_MASK, plain)
-        self.assertIn(LOCAL_MASK, html)
-        self.assertIn("игнорировано 1", plain)
+        messages = []
+        plain, html = masked_clipboard(p, self.engine, d, local=False,warnings_out=messages)
+        self.assertNotIn(LOCAL_MASK, plain)
+        self.assertNotIn(LOCAL_MASK, html)
+        self.assertNotIn("игнорировано 1", plain)
+        self.assertIn(LOCAL_MASK,messages)
+        self.assertTrue(any("игнорировано 1" in x for x in messages))
         with self.assertRaises(EngineIssue):
             save_masked_delivery(p, self.engine, self.root / "out.txt", self.root / "vault", d)
 

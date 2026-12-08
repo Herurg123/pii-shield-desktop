@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from contextlib import contextmanager
+import copy
 import csv
 import io
 import os
@@ -16,7 +18,7 @@ from html import escape
 from pii_shield import Vault, MaskConfig, verify
 from pii_shield.documents import CsvAdapter
 from .engine import (EngineIssue, ScopedDocsMaskedProbe, fingerprint, load_document, CURRENT_ADAPTERS,
-                     DocumentUnavailable, DocumentTooLarge, DocumentUnreadable)
+                     DocumentUnavailable, DocumentTooLarge, DocumentUnreadable, read_document_bytes)
 from .document_audit import audit_messages, audit_text, attach_paste_audit
 from .review import checked_unverified_draft, inspect_masked
 from .manual_review import effective_analysis, decisions_of
@@ -25,6 +27,7 @@ from .formatted_restore import save_formatted_restoration, FORMATS, RESTORE_FORM
 from .restoration_draft import checked_restored_text, checked_source_analysis, RESTORED_WARNING
 from .token_restore import WARNING_MARKER
 from .restoration_report import restoration_summary
+from .legacy_reports import find_legacy_report
 
 TEXT_FORMATS = frozenset({".txt", ".md", ".csv", ".paste"})
 LOCAL_MASK = WARNING_MARKER + "Локальный непроверенный результат. Не передавать внешним нейросетям."
@@ -58,7 +61,7 @@ class MaskDelivery:
 
     @property
     def payload(self):
-        return self.text if self.eligible else LOCAL_MASK + "\n\n" + self.text + warning_suffix(self.warnings)
+        return self.text
 
 
 def warning_suffix(messages):
@@ -236,7 +239,8 @@ def _write_text(text, stage, encoding="utf-8"):
         raise EngineIssue("Не удалось подтвердить запись текста.")
 
 
-def save_masked_delivery(project, engine, target, root, expected, *, local=False):
+def save_masked_delivery(project, engine, target, root, expected, *, local=False,
+                         warnings_out=None, approve=None):
     target = _target(project, target, root)
     current = prepare_masked(project, engine)
     if current != expected:
@@ -244,12 +248,14 @@ def save_masked_delivery(project, engine, target, root, expected, *, local=False
     fmt = target.suffix.lower()
     if not current.eligible and not local:
         raise EngineIssue("Есть предупреждения. Разрешён только локальный результат.")
+    messages = (LOCAL_MASK,) + current.warnings if local else current.warnings
     if local:
         if fmt != ".txt":
             raise EngineIssue("Локальная текстовая выдача сохраняется в TXT.")
         from .format_views import plain_text_conversion
         body, extra = plain_text_conversion(project, engine, current.text, restored=False)
-        text = LOCAL_MASK + "\n\n" + body + warning_suffix(current.warnings + extra)
+        text = body
+        messages += extra
     else:
         if fmt not in {".txt", current.source_format} or fmt not in {".txt", ".md", ".csv"}:
             raise EngineIssue("Для штатной выдачи выберите TXT или исходный простой формат.")
@@ -259,7 +265,16 @@ def save_masked_delivery(project, engine, target, root, expected, *, local=False
         _write_text(text, stage, "utf-8-sig" if fmt == ".csv" else "utf-8")
         if prepare_masked(project, engine) != current:
             raise EngineIssue("Документ или проверка изменились перед публикацией.")
+        staged_sha = fingerprint(read_document_bytes(stage))
+        if approve is not None and not approve(tuple(dict.fromkeys(messages))):
+            return None
+        if fingerprint(read_document_bytes(stage)) != staged_sha:
+            raise EngineIssue("Подготовленный файл изменился после проверки.")
+        if prepare_masked(project, engine) != current:
+            raise EngineIssue("Документ или проверка изменились после подтверждения.")
         _publish(stage, target)
+    if warnings_out is not None:
+        warnings_out.extend(dict.fromkeys(messages))
     return target
 
 
@@ -294,7 +309,10 @@ def with_rich_warnings(plain, html, messages):
 
 
 def _append_report(stage, messages):
-    """Добавить отчёт в сам файл и проверить, что прежние единицы не потеряны."""
+    """Исторический генератор отчёта, только для воспроизведения старых тестовых файлов.
+
+    Штатная выдача 0.20.013 не вызывает эту функцию.
+    """
     messages = list(dict.fromkeys(messages))
     if not messages:
         return
@@ -378,9 +396,92 @@ def _write_text_docx(text, stage):
         raise EngineIssue("Не удалось подтвердить текст нового DOCX.")
 
 
+@contextmanager
+def restoration_delivery_project(project, engine, confirm=None):
+    """Полная проверка исходного ответа, затем только подтверждённая проекция.
+
+    Исходный файл, сохранённый ответ и Vault не изменяются. Временная копия
+    проверяется тем же движком, а исходный отчёт сохраняется в интерфейсе.
+    """
+    saved = copy.deepcopy(project)
+    body = checked_restored_text(project, engine, content_only=True)
+    messages = restoration_warnings(project)
+
+    def verify_original():
+        if (project != saved or checked_restored_text(project, engine, content_only=True) != body
+                or restoration_warnings(project) != messages):
+            raise EngineIssue("Исходный ответ или его проверка изменились.")
+
+    record = project["answer"]
+    if confirm is None or WARNING_MARKER not in record["text"]:
+        yield project, (), verify_original
+        return
+    fmt = record["format"]
+    raw = record["text"].encode("utf-8") if fmt == ".paste" else read_document_bytes(record["path"])
+    if fingerprint(raw) != record["sha256"]:
+        raise EngineIssue("Исходный ответ изменился.")
+    try:
+        projection = find_legacy_report(
+            fmt, raw, record["text"], record.get("units"),
+            starts=(LOCAL_MASK, LOCAL_RESTORE), marker=WARNING_MARKER,
+            delimiter=CsvAdapter._sniff(record["text"]) if fmt == ".csv" else None)
+    except (ValueError, RuntimeError, OSError, TypeError) as exc:
+        raise EngineIssue("Не удалось подтвердить границы старого отчёта.") from exc
+    if projection is None:
+        yield project, (), verify_original
+        return
+    choice = confirm(projection.report)
+    verify_original()
+    if choice == "keep":
+        yield project, (), verify_original
+        return
+    if choice != "separate":
+        raise EngineIssue("Отделение старого отчёта отменено; исходный ответ не изменён.")
+    with tempfile.TemporaryDirectory(prefix=".pii-legacy-") as folder:
+        if fmt == ".paste":
+            text = projection.content
+            derived = attach_paste_audit({"text": text, "format": ".paste", "path": "",
+                                          "sha256": fingerprint(text.encode("utf-8"))})
+        else:
+            path = Path(folder) / ("answer" + fmt)
+            path.write_bytes(projection.content)
+            derived = load_document(path, answer=True)
+            if derived["sha256"] != fingerprint(projection.content):
+                raise EngineIssue("Не удалось подтвердить временную копию ответа.")
+        if (projection.units is not None and tuple(derived["units"]) != projection.units
+                or projection.text is not None and derived["text"] != projection.text):
+            raise EngineIssue("При отделении отчёта изменилось содержимое документа.")
+        effective, _ = effective_analysis(project)
+        before = engine.restore(project["id"], effective, record["text"])
+        after = engine.restore(project["id"], effective, derived["text"])
+        keys = ("token_counts", "used_tokens", "unknown_tokens", "altered_tokens",
+                "substitutions_ok", "local_draft_allowed", "partial_result", "export_allowed",
+                "person_normalization_status", "person_normalization_warnings")
+        if any(before[k] != after[k] for k in keys):
+            raise EngineIssue("В предполагаемом отчёте есть значимое содержимое или псевдонимы.")
+        work = copy.deepcopy(project)
+        work.update(answer=derived, restoration=after)
+        checked_restored_text(work, engine, content_only=True)
+        extra = messages + (WARNING_MARKER + "Подтверждённый старый отчёт отделён от содержимого; исходный ответ сохранён.",) + projection.report
+        yield work, extra, verify_original
+
+
 def save_local_delivery(project, engine, target, root, *, restored, clipboard=False, text_only_docx=False,
-                        warnings_out=None):
-    """Для восстановления выдаём содержимое; отчёт возвращаем только интерфейсу."""
+                        warnings_out=None, approve=None, confirm_legacy=None):
+    # Защищаем в том числе исходный файл, а не только временную проекцию.
+    target = _target(project, target, root)
+    if restored:
+        with restoration_delivery_project(project, engine, confirm_legacy) as (work, extra, verify):
+            return _save_local_delivery(work, engine, target, root, restored=True, clipboard=clipboard,
+                                        text_only_docx=text_only_docx, warnings_out=warnings_out,
+                                        approve=approve, extra_messages=extra, verify_original=verify)
+    return _save_local_delivery(project, engine, target, root, restored=False, clipboard=clipboard,
+                                text_only_docx=text_only_docx, warnings_out=warnings_out, approve=approve)
+
+
+def _save_local_delivery(project, engine, target, root, *, restored, clipboard=False, text_only_docx=False,
+                         warnings_out=None, approve=None, extra_messages=(), verify_original=None):
+    """Содержимое отдельно для обеих секций; диагностика до выдачи и в интерфейсе."""
     target = _target(project, target, root)
     fmt = target.suffix.lower()
     if restored:
@@ -400,7 +501,7 @@ def save_local_delivery(project, engine, target, root, *, restored, clipboard=Fa
             body, extra = plain_text_conversion(project, engine, plain, restored=restored,
                                                 content_only=restored)
             messages += extra
-            _write_text(body if restored else body + warning_suffix(messages), stage)
+            _write_text(body, stage)
         else:
             if fmt == ".pdf" and origin_fmt == ".pdf":
                 from .pdf_text import write_local_pdf
@@ -462,7 +563,7 @@ def save_local_delivery(project, engine, target, root, *, restored, clipboard=Fa
                     if clipboard or (origin_fmt in {".paste", ".md"} and fmt in {".docx", ".md"}):
                         from .clipboard_save import save_clipboard_document
                         save_clipboard_document(project, engine, stage, root, restored=restored,
-                                                content_only=restored)
+                                                content_only=True)
                     elif restored:
                         save_formatted_restoration(project, engine, stage, root, content_only=True)
                     elif fmt == ".pdf":
@@ -499,8 +600,6 @@ def save_local_delivery(project, engine, target, root, *, restored, clipboard=Fa
             # confidential values from metadata into the visible report.
             output = load_document(stage, answer=True)
             messages = tuple(dict.fromkeys(messages + tuple(audit_messages(output))))
-            if not restored:
-                _append_report(stage, messages)
         # Revalidate input and result before the final exclusive publication.
         if restored:
             if (checked_restored_text(project, engine, content_only=True) != plain
@@ -508,6 +607,20 @@ def save_local_delivery(project, engine, target, root, *, restored, clipboard=Fa
                 raise EngineIssue("Результат изменился перед записью.")
         elif prepare_masked(project, engine) != delivery:
             raise EngineIssue("Результат изменился перед записью.")
+        messages = tuple(dict.fromkeys(messages + extra_messages))
+        staged_sha = fingerprint(read_document_bytes(stage))
+        if approve is not None and not approve(messages):
+            return None
+        if fingerprint(read_document_bytes(stage)) != staged_sha:
+            raise EngineIssue("Подготовленный файл изменился после проверки.")
+        if verify_original is not None:
+            verify_original()
+        if restored:
+            if (checked_restored_text(project, engine, content_only=True) != plain
+                    or restoration_warnings(project) != initial_messages):
+                raise EngineIssue("Результат изменился после подтверждения.")
+        elif prepare_masked(project, engine) != delivery:
+            raise EngineIssue("Результат изменился после подтверждения.")
         _publish(stage, target)
     if warnings_out is not None:
         warnings_out.extend(dict.fromkeys(messages))

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import os
 import re
 import subprocess
@@ -443,6 +444,7 @@ class MainWindow(QMainWindow):
         install_tooltips()
         self.store = store
         self.engine = engine or ScopedDocsMaskedProbe()
+        self._delivery_status = {}
         self._project_undo = None
         self._source_undo = None
         self._answer_undo = None
@@ -1005,6 +1007,7 @@ class MainWindow(QMainWindow):
                 self.answer_edit_button.setChecked(False)
             self.answer_stack.setCurrentIndex(0)
             self.answer_edit_button.setText("Редактировать текст")
+        self._editor_text_only = False
         with QSignalBlocker(self.answer_editor):
             if self.answer_editor.toPlainText() != saved_text:
                 self.answer_editor.setPlainText(saved_text)
@@ -1049,6 +1052,7 @@ class MainWindow(QMainWindow):
             self.restored.buttons["Восстановить файл (тест)"].setEnabled(
                 draft_ready and ((p or {}).get("answer") or {}).get("format") in RESTORE_FORMATS
             )
+        self._restore_delivery_status(p)
         self.project_count.setText(f"Проектов в зашифрованном хранилище: {len(self.store.state['projects'])}")
         self._linking = False
         font = QApplication.font()
@@ -1293,12 +1297,12 @@ class MainWindow(QMainWindow):
     def paste_source(self):
         self._drop_source(QApplication.clipboard().mimeData())
 
-    def _clipboard_markdown(self, mime):
+    def _clipboard_markdown(self, mime, diagnostics=None):
         try:
             raw, links = from_mime(mime)
         except MergedClipboardCells:
             try:
-                raw = merged_clipboard_markdown(mime)
+                raw = merged_clipboard_markdown(mime, content_only=True)
             except Exception:
                 self._error("В таблице есть объединённые ячейки. Вставить текст без потерь не удалось. "
                             "Сохраните документ в DOCX или XLSX и загрузите его кнопкой открытия файла.")
@@ -1312,6 +1316,10 @@ class MainWindow(QMainWindow):
                 QMessageBox.StandardButton.No,
             ) != QMessageBox.StandardButton.Yes:
                 return None
+            if diagnostics is not None:
+                diagnostics.append(True)
+            else:
+                self._editor_text_only = True
             return raw
         except EngineIssue as exc:
             self._error(str(exc))
@@ -1334,7 +1342,8 @@ class MainWindow(QMainWindow):
                 return
             self.load_source_path(urls[0].toLocalFile())
             return
-        raw = self._clipboard_markdown(mime)
+        diagnostics = []
+        raw = self._clipboard_markdown(mime, diagnostics)
         if raw is None:
             return
         if not raw:
@@ -1343,10 +1352,11 @@ class MainWindow(QMainWindow):
         if len(raw) > 350_000:
             self._error("Текст слишком большой.")
             return
-        self.request_source_input({
-            "text": raw, "sha256": fingerprint(raw.encode("utf-8")),
-            "format": ".paste", "path": "",
-        })
+        record = {"text": raw, "sha256": fingerprint(raw.encode("utf-8")),
+                  "format": ".paste", "path": ""}
+        if diagnostics:
+            record["clipboard_text_only"] = True
+        self.request_source_input(record)
 
     def _rebind_identical_file(self, field, document):
         """Перепривязать путь, не меняя сохранённый анализ или ответ."""
@@ -1640,6 +1650,8 @@ class MainWindow(QMainWindow):
         record = {"text": raw, "sha256": fingerprint(raw.encode("utf-8")),
                   "format": ".paste", "path": ""}
         if self.engine.partial_restoration:
+            if previous.get("clipboard_text_only") is True or getattr(self, "_editor_text_only", False):
+                record["clipboard_text_only"] = True
             origin = previous.get("path") or previous.get("edited_from_path")
             if origin:
                 record["edited_from_path"] = origin
@@ -1673,16 +1685,18 @@ class MainWindow(QMainWindow):
                 return
             self.load_answer_path(urls[0].toLocalFile())
             return
-        raw = self._clipboard_markdown(mime)
+        diagnostics = []
+        raw = self._clipboard_markdown(mime, diagnostics)
         if raw is None:
             return
         if not raw or len(raw) > 350_000:
             self._error("Нужен текст ответа размером до 350 000 символов.")
             return
-        self.request_answer_input({
-            "text": raw, "sha256": fingerprint(raw.encode("utf-8")),
-            "format": ".paste", "path": "",
-        })
+        record = {"text": raw, "sha256": fingerprint(raw.encode("utf-8")),
+                  "format": ".paste", "path": ""}
+        if diagnostics:
+            record["clipboard_text_only"] = True
+        self.request_answer_input(record)
 
     def request_answer_input(self, answer):
         if self.engine.partial_restoration:
@@ -2765,37 +2779,42 @@ class MainWindow(QMainWindow):
             self._error(str(exc) if isinstance(exc, EngineIssue) else "Не удалось проверить исходник и локальное хранилище.")
             return
         local = force_local or not delivery.eligible
-        if copy_only and delivery.source_format in {".docx", ".md", ".paste", ".pdf"}:
-            # Форматированный вывод остаётся локальной выдачей, как раньше.
-            # Обычный текст без разметки сохраняет штатный режим.
+        project = copy.deepcopy(project)
+        candidate = None
+        messages = []
+        if copy_only:
             try:
-                candidate = masked_clipboard(project, self.engine, delivery, local=local)
-                if candidate[0] != delivery.payload:
+                candidate = masked_clipboard(project, self.engine, delivery, local=local, warnings_out=messages)
+                # Форматирование и резервный вывод остаются локальными.
+                if not local and (candidate[0] != delivery.text or messages):
                     local = True
+                    messages = []
+                    candidate = masked_clipboard(project, self.engine, delivery, local=True, warnings_out=messages)
             except Exception:
                 self._error("Не удалось подтвердить содержимое буфера.")
                 return
         message = (
-            TEST_ONLY_NOTICE
-            if not local else
-            LOCAL_MASK + "\n" + "\n".join(delivery.warnings[:12]) +
-            "\nЛокальная выдача сохранит предупреждения."
+            TEST_ONLY_NOTICE if not local else LOCAL_MASK +
+            "\n" + "\n".join(dict.fromkeys(messages if copy_only else delivery.warnings)) +
+            "\nПредупреждения остаются в приложении, не в документе."
         )
         if copy_only:
             message += "\nОтключите синхронизацию буфера обмена Windows."
+            self._record_delivery_status(False, "Проверка перед копированием.\n\n" + message)
         if QMessageBox.question(self, "Выдача обезличенного текста", message + "\nПродолжить?",
                                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                                 QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
             return
         try:
             if copy_only:
-                if prepare_masked(self._current(), self.engine) != delivery:
+                fresh_messages = []
+                if (self._current() != project or prepare_masked(self._current(), self.engine) != delivery or
+                        masked_clipboard(self._current(), self.engine, delivery, local=local,
+                                         warnings_out=fresh_messages) != candidate or fresh_messages != messages):
                     raise EngineIssue("Проект или текст изменился.")
                 self.store.save()
-                plain, html = masked_clipboard(self._current(), self.engine, delivery, local=local)
-                QApplication.clipboard().setMimeData(mime_for(plain, html))
-                if COPY_FALLBACK in plain:
-                    QMessageBox.information(self, "Скопирован текст", COPY_FALLBACK)
+                QApplication.clipboard().setMimeData(mime_for(*candidate))
+                self._masked_delivery_notice("Обезличенный текст скопирован.", messages)
                 return
             preferred, filters = save_choices(delivery.source_format)
             source_path = (project.get("source") or {}).get("path")
@@ -2822,22 +2841,128 @@ class MainWindow(QMainWindow):
                     current = self._current()
                     if prepare_masked(current, self.engine) != delivery:
                         raise EngineIssue("Проект или текст изменился.")
+            if current != project:
+                raise EngineIssue("Проект изменился.")
+            messages = []
+            approve = self._delivery_approval(current, restored=False)
             if suffix in {".docx", ".pdf"} or (suffix != ".txt" and (local or suffix != delivery.source_format)):
-                save_local_delivery(current, self.engine, Path(target), self.store.root,
-                                    restored=False, text_only_docx=text_only_docx)
+                saved = save_local_delivery(current, self.engine, Path(target), self.store.root,
+                                            restored=False, text_only_docx=text_only_docx,
+                                            warnings_out=messages, approve=approve)
             else:
-                save_masked_delivery(current, self.engine, Path(target), self.store.root, delivery, local=local)
-            self._delivery_saved(Path(target))
+                saved = save_masked_delivery(current, self.engine, Path(target), self.store.root, delivery,
+                                             local=local, warnings_out=messages, approve=approve)
+            if saved is not None:
+                self._masked_delivery_notice("Обезличенный файл записан.", messages)
         except (DocumentUnavailable, DocumentTooLarge, DocumentUnreadable) as exc:
             self._error(str(exc))
         except Exception as exc:
             self._error((str(exc) if isinstance(exc, EngineIssue) else "Не удалось записать результат.") +
                         " При проблеме форматирования выберите TXT.")
 
+    def _legacy_report_confirmation(self):
+        # Повторный расчёт буфера не должен второй раз спрашивать о том же
+        # отчёте. При изменении отчёта старое согласие недействительно.
+        decision = []
+        def confirm(report):
+            if decision:
+                if decision[0][0] != report:
+                    raise EngineIssue("Предлагаемый старый отчёт изменился.")
+                return decision[0][1]
+            dialog = QDialog(self)
+            dialog.setWindowTitle("Возможный отчёт прежней версии")
+            dialog.resize(720, 520)
+            layout = QVBoxLayout(dialog)
+            label = QLabel("Найден блок с точным началом старого служебного отчёта. "
+                           "Происхождение текста автоматически не подтверждается. "
+                           "Проверьте весь предложенный блок. Исходный ответ не изменится.")
+            label.setWordWrap(True)
+            layout.addWidget(label)
+            view = QPlainTextEdit(dialog)
+            view.setReadOnly(True)
+            view.setPlainText("\n\n".join(report))
+            layout.addWidget(view, 1)
+            buttons = QHBoxLayout()
+            choice = "cancel"
+            def choose(value):
+                nonlocal choice
+                choice = value
+                dialog.accept()
+            for title, value in (("Отделить отчёт", "separate"),
+                                 ("Оставить как текст", "keep"), ("Отмена", "cancel")):
+                button = QPushButton(title, dialog)
+                button.setAutoDefault(False)
+                button.clicked.connect(lambda checked=False, v=value: choose(v))
+                buttons.addWidget(button)
+            layout.addLayout(buttons)
+            dialog.exec()
+            decision.append((report, choice))
+            return choice
+        return confirm
+
+    @staticmethod
+    def _delivery_status_key(project, restored):
+        # Привязка только к точному состоянию; отчёт не является разрешением.
+        fields = {k: v for k, v in project.items() if k != "name"}
+        if not restored:
+            fields.pop("answer", None)
+            fields.pop("restoration", None)
+        return fingerprint(json.dumps(fields, sort_keys=True, ensure_ascii=False).encode("utf-8"))
+
+    def _record_delivery_status(self, restored, status):
+        pane = self.restored if restored else self.masked
+        pane.status.setText(status)
+        project = self._current()
+        if project:
+            self._delivery_status[(project["id"], restored)] = (self._delivery_status_key(project, restored), status)
+
+    def _restore_delivery_status(self, project):
+        live = {p["id"] for p in self.store.state["projects"]}
+        for key in list(self._delivery_status):
+            if key[0] not in live:
+                self._delivery_status.pop(key)
+        if not project:
+            return
+        for restored in (False, True):
+            key = (project["id"], restored)
+            previous = self._delivery_status.get(key)
+            if previous is None:
+                continue
+            if previous[0] != self._delivery_status_key(project, restored):
+                self._delivery_status.pop(key)
+                continue
+            pane = self.restored if restored else self.masked
+            pane.status.setText(previous[1])
+
+    def _delivery_approval(self, project, *, restored):
+        expected = copy.deepcopy(project)
+        def approve(messages):
+            if self._current() != expected:
+                raise EngineIssue("Проект изменился до подтверждения выдачи.")
+            if messages:
+                self._record_delivery_status(restored, "Предупреждения выдачи. Только локальный тест.\n\n" + "\n".join(messages))
+                if QMessageBox.question(
+                        self, "Отчёт перед сохранением",
+                        "Служебная диагностика остаётся в приложении. "
+                        "Это не подтверждение безопасности. Не передавайте результат внешним нейросетям.\n\n"
+                        + "\n".join(messages) + "\n\nСохранить только содержимое?",
+                        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                        QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+                    return False
+            if self._current() != expected:
+                raise EngineIssue("Проект изменился после подтверждения выдачи.")
+            return True
+        return approve
+
+    def _masked_delivery_notice(self, action, messages):
+        self._record_delivery_status(False, action + " Только локальный тест. "
+                                     "Служебные предупреждения только в приложении.\n\n"
+                                     + "\n".join(dict.fromkeys(messages)))
+
     def _restored_delivery_notice(self, title, action, messages):
         report = (self._current() or {}).get("restoration") or {}
         details = "\n".join(dict.fromkeys(messages))
-        self.restored.status.setText(
+        self._record_delivery_status(True,
             restoration_summary(report) + " " + action +
             " Служебные предупреждения только в приложении.\n\n" + details)
         QMessageBox.information(
@@ -3113,7 +3238,7 @@ class MainWindow(QMainWindow):
             "Не отправляйте его во внешние ИИ до ручного устранения проблем.",
         )
 
-    def _confirm_restoration_risk(self):
+    def _confirm_restoration_risk(self, messages=()):
         text, approved = QInputDialog.getText(
             self, "НЕПРОВЕРЕННОЕ восстановление (только локально)",
             "Подстановка тегов не подтверждает правильность ФИО, полноту "
@@ -3121,7 +3246,8 @@ class MainWindow(QMainWindow):
             "Результат содержит реальные восстановленные данные. "
             "Буфер обмена может синхронизироваться с другими устройствами.\n\n"
             "Используйте ТОЛЬКО для локального теста.\n"
-            "Для подтверждения введите РИСК:"
+            + ("\nОтчёт (только в приложении):\n" + "\n".join(messages) + "\n\n" if messages else "")
+            + "Для подтверждения введите РИСК:"
         )
         return approved and text.strip().upper() == "РИСК"
 
@@ -3176,14 +3302,11 @@ class MainWindow(QMainWindow):
         if record.get("format") not in {".paste", ".md"}:
             self._error("Форматированный буфер доступен для Markdown и вставленного текста.")
             return
-        if restored and self.engine.partial_restoration:
-            return self.copy_restored()
-        operation = formatted_answer if restored else formatted_mask
         if self.engine.partial_restoration:
-            def operation(project, engine):
-                delivery = prepare_masked(project, engine)
-                plain, html = formatted_mask(project, engine)
-                return with_rich_warnings(plain, html, (LOCAL_MASK,) + delivery.warnings)
+            if restored:
+                return self.copy_restored()
+            return self._standard_mask_delivery(copy_only=True, force_local=True)
+        operation = formatted_answer if restored else formatted_mask
         try:
             plain, html = operation(p, self.engine)
         except EngineIssue as exc:
@@ -3244,9 +3367,12 @@ class MainWindow(QMainWindow):
                 raise EngineIssue("Активный проект изменился.")
             self.store.save()
             if self.engine.partial_restoration:
-                save_local_delivery(self._current(), self.engine, Path(target), self.store.root,
-                                    restored=restored, clipboard=True,
-                                    warnings_out=messages if restored else None)
+                saved = save_local_delivery(self._current(), self.engine, Path(target), self.store.root,
+                                            restored=restored, clipboard=True, warnings_out=messages,
+                                            approve=self._delivery_approval(self._current(), restored=restored),
+                                            confirm_legacy=self._legacy_report_confirmation() if restored else None)
+                if saved is None:
+                    return
             else:
                 save_clipboard_document(self._current(), self.engine, Path(target), self.store.root, restored=restored)
         except EngineIssue as exc:
@@ -3256,7 +3382,10 @@ class MainWindow(QMainWindow):
             self._error("Не удалось сохранить форматированный текст.")
             return
         if self.engine.partial_restoration:
-            self._delivery_saved(Path(target), restored_messages=messages if restored else None)
+            if restored:
+                self._delivery_saved(Path(target), restored_messages=messages)
+            else:
+                self._masked_delivery_notice("Обезличенный файл записан.", messages)
         else:
             QMessageBox.information(self, "Файл создан", "Тестовый файл сохранён. Проверьте оформление.")
 
@@ -3346,7 +3475,12 @@ class MainWindow(QMainWindow):
                 raise EngineIssue("Активный проект изменился.")
             self.store.save()
             if self.engine.partial_restoration:
-                save_local_delivery(self._current(), self.engine, Path(target), self.store.root, restored=False)
+                messages = []
+                saved = save_local_delivery(self._current(), self.engine, Path(target), self.store.root,
+                                            restored=False, warnings_out=messages,
+                                            approve=self._delivery_approval(self._current(), restored=False))
+                if saved is None:
+                    return
             else:
                 save_formatted_mask(self._current(), self.engine, Path(target), self.store.root)
         except EngineIssue as exc:
@@ -3356,7 +3490,7 @@ class MainWindow(QMainWindow):
             self._error("Не удалось сохранить копию. Исходные данные не изменены.")
             return
         if self.engine.partial_restoration:
-            self._delivery_saved(Path(target))
+            self._masked_delivery_notice("Обезличенный файл записан.", messages)
             return
         QMessageBox.information(
             self, "Непроверенная копия создана",
@@ -3408,8 +3542,12 @@ class MainWindow(QMainWindow):
             if (self._current() or {}).get("id") != project["id"]:
                 raise EngineIssue("Активный проект изменился.")
             if self.engine.partial_restoration:
-                save_local_delivery(self._current(), self.engine, Path(target), self.store.root,
-                                    restored=True, warnings_out=messages)
+                saved = save_local_delivery(self._current(), self.engine, Path(target), self.store.root,
+                                            restored=True, warnings_out=messages,
+                                            approve=self._delivery_approval(self._current(), restored=True),
+                                            confirm_legacy=self._legacy_report_confirmation())
+                if saved is None:
+                    return
             else:
                 save_formatted_restoration(self._current(), self.engine, Path(target), self.store.root)
         except EngineIssue as exc:
@@ -3457,8 +3595,12 @@ class MainWindow(QMainWindow):
                 raise EngineIssue("Результат изменился после проверки.")
             messages = []
             if self.engine.partial_restoration:
-                save_local_delivery(p, self.engine, Path(target), self.store.root,
-                                    restored=True, warnings_out=messages)
+                saved = save_local_delivery(p, self.engine, Path(target), self.store.root,
+                                            restored=True, warnings_out=messages,
+                                            approve=self._delivery_approval(p, restored=True),
+                                            confirm_legacy=self._legacy_report_confirmation())
+                if saved is None:
+                    return
             else:
                 write_new_restored_txt(
                     fresh, Path(target), self.store.root, (source_path, answer_path)
@@ -3487,13 +3629,17 @@ class MainWindow(QMainWindow):
         try:
             project = copy.deepcopy(self._current())
             messages = []
-            plain, html = restored_clipboard(project, self.engine, warnings_out=messages)
-            if not self._confirm_restoration_risk():
+            confirm_legacy = self._legacy_report_confirmation()
+            plain, html = restored_clipboard(project, self.engine, warnings_out=messages,
+                                             confirm_legacy=confirm_legacy)
+            self._record_delivery_status(True, "Предупреждения перед копированием. Только локальный тест.\n\n" + "\n".join(messages))
+            if not self._confirm_restoration_risk(messages):
                 return
             current = self._current()
             fresh_messages = []
             if (current != project or
-                    restored_clipboard(current, self.engine, warnings_out=fresh_messages) != (plain, html)
+                    restored_clipboard(current, self.engine, warnings_out=fresh_messages,
+                                       confirm_legacy=confirm_legacy) != (plain, html)
                     or messages != fresh_messages):
                 raise EngineIssue("Проект или результат изменился.")
             QApplication.clipboard().setMimeData(mime_for(plain, html))

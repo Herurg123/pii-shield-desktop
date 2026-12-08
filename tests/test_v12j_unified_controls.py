@@ -96,7 +96,9 @@ class UnifiedControls(unittest.TestCase):
         self.assertIn(self.token,mime.text())
         self.assertIn("<table",mime.html())
         self.assertNotIn("sample@example.test",mime.text())
-        self.assertIn("!*!*! ",mime.text())
+        self.assertNotIn("!*!*! ",mime.text())
+        self.assertNotIn("!*!*! ",mime.html())
+        self.assertIn("!*!*! ",self.window.masked.status.text())
 
     def test_cancel_does_not_copy(self):
         self.answer(".docx")

@@ -243,7 +243,7 @@ def from_mime(mime):
     return result, parser.links
 
 
-def merged_clipboard_markdown(mime):
+def merged_clipboard_markdown(mime, *, content_only=False):
     """Явная альтернативная вставка: только сверенный видимый текст.
 
     Строгий from_mime и проверка форматированного DOCX не ослабляются.
@@ -274,15 +274,16 @@ def merged_clipboard_markdown(mime):
     # Ограждение не даёт Markdown заново интерпретировать текст ячеек
     # как ссылки, заголовки или другую разметку.
     fence = chr(96) * max(3, 1 + max((len(x) for x in re.findall(r"\x60+", plain)), default=0))
-    result = fence + "\n" + plain + "\n" + fence + "\n\n" + MERGED_TEXT_WARNING
+    suffix = "" if content_only else "\n\n" + MERGED_TEXT_WARNING
+    result = fence + "\n" + plain + "\n" + fence + suffix
     if len(result) > _LIMIT:
         raise EngineIssue("Текст превышает допустимый размер.")
     checked = _LocalDocument()
     checked.setHtml(_render(result))
     actual = checked.toPlainText()
-    if (norm(actual) != norm(plain + "\n\n" + MERGED_TEXT_WARNING)
+    if (norm(actual) != norm(plain + suffix)
             or sorted(STRICT_TAG_RE.findall(actual)) != sorted(STRICT_TAG_RE.findall(plain))
-            or actual.count(WARNING_MARKER) != plain.count(WARNING_MARKER) + 1):
+            or actual.count(WARNING_MARKER) != plain.count(WARNING_MARKER) + (0 if content_only else 1)):
         raise EngineIssue("Не удалось подтвердить текст после вставки.")
     return result
 
@@ -316,9 +317,10 @@ def _render(md, replace=None, *, vault=None, warnings=False, no_tokens=False):
     return protect.finish(html, html=True)
 
 
-def formatted_mask(project, engine):
+def formatted_mask(project, engine, *, content_only=False):
     text, _ = checked_unverified_draft(project, engine, allow_clean=True)
-    return DRAFT_WARNING + text, _render(DRAFT_WARNING + text)
+    body = text if content_only else DRAFT_WARNING + text
+    return body, _render(body)
 
 
 def formatted_answer(project, engine, *, content_only=False):

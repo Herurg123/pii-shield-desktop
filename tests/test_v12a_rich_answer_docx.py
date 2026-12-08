@@ -42,11 +42,13 @@ class RichAndDocx(unittest.TestCase):
         p = self.project(load_document(src))
         original = src.read_bytes()
         out = self.root / "result.docx"
+        messages = []
         with patch("pii_shield_windows.delivery.save_formatted_mask",
                    side_effect=EngineIssue("После записи потеряны текстовые единицы.")):
-            save_local_delivery(p, self.engine, out, self.root / "vault", restored=False)
+            save_local_delivery(p, self.engine, out, self.root / "vault", restored=False, warnings_out=messages)
         text = load_document(out)["text"]
-        self.assertIn(DOCX_FALLBACK, text)
+        self.assertNotIn(DOCX_FALLBACK, text)
+        self.assertIn(DOCX_FALLBACK, messages)
         self.assertIn(p["analysis"]["entities"][0]["token"], text)
         self.assertNotIn("sample@example.test", text)
         self.assertEqual(src.read_bytes(), original)
@@ -70,9 +72,11 @@ class RichAndDocx(unittest.TestCase):
         p = self.project(load_document(src))
         self.assertIn("sample@example.test", p["source"]["text"])
         out = self.root / "link-result.docx"
-        save_local_delivery(p, self.engine, out, self.root / "vault", restored=False)
+        messages = []
+        save_local_delivery(p, self.engine, out, self.root / "vault", restored=False, warnings_out=messages)
         text = load_document(out)["text"]
         self.assertNotIn(DOCX_FALLBACK, text)
+        self.assertNotIn(DOCX_FALLBACK, messages)
         self.assertIn(p["analysis"]["entities"][0]["token"], text)
         self.assertNotIn("sample@example.test", text)
         result = Document(out)
@@ -80,8 +84,10 @@ class RichAndDocx(unittest.TestCase):
         # и жирность остаются. Предупреждение исходного аудита сохранено.
         self.assertFalse(result.paragraphs[0].hyperlinks)
         self.assertTrue(result.paragraphs[0].runs[0].bold)
-        self.assertIn("Внешние гиперссылки удалены",text)
-        self.assertIn("внешние ссылки", text)
+        self.assertNotIn("Внешние гиперссылки удалены",text)
+        self.assertTrue(any("Внешние гиперссылки удалены" in x for x in messages))
+        self.assertNotIn("внешние ссылки", text)
+        self.assertTrue(any("внешние ссылки" in x for x in messages))
 
     def test_text_only_docx_keeps_lines(self):
         src = self.root / "source.docx"
@@ -91,10 +97,12 @@ class RichAndDocx(unittest.TestCase):
         doc.save(src)
         p = self.project(load_document(src))
         out = self.root / "text.docx"
+        messages = []
         save_local_delivery(p, self.engine, out, self.root / "vault",
-                            restored=False, text_only_docx=True)
+                            restored=False, text_only_docx=True, warnings_out=messages)
         text = load_document(out)["text"]
-        self.assertIn(DOCX_TEXT_ONLY, text)
+        self.assertNotIn(DOCX_TEXT_ONLY, text)
+        self.assertIn(DOCX_TEXT_ONLY, messages)
         self.assertIn("Строка 2", text)
 
     def test_rich_answer_and_separate_preview(self):

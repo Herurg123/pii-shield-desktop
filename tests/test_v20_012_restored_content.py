@@ -126,9 +126,11 @@ class RestoredContentTests(unittest.TestCase):
         delivery = prepare_masked(self.p, self.engine)
         self.assertFalse(delivery.external_allowed)
         out = self.root / "masked.txt"
+        messages = []
         save_masked_delivery(self.p, self.engine, out, self.root / "vault",
-                             delivery, local=True)
-        self.assertIn(LOCAL_MASK, out.read_text(encoding="utf-8"))
+                             delivery, local=True, warnings_out=messages)
+        self.assertNotIn(LOCAL_MASK, out.read_text(encoding="utf-8"))
+        self.assertIn(LOCAL_MASK,messages)
         self.assertNotIn("sample@example.test", out.read_text(encoding="utf-8"))
 
 

@@ -79,13 +79,15 @@ class FullCycle(unittest.TestCase):
                 self.assertNotIn(EMAIL, delivery.text)
                 self.assertNotIn(MANUAL, delivery.text)
                 out = root / ("mask" + (".txt" if suffix == ".paste" else suffix))
-                save_local_delivery(project, engine, out, store.root, restored=False)
+                messages = []
+                save_local_delivery(project, engine, out, store.root, restored=False, warnings_out=messages)
                 visible = load_document(out, answer=True)["text"]
                 for token in tokens:
                     self.assertIn(token, visible)
                 self.assertNotIn(EMAIL, visible)
                 self.assertNotIn(MANUAL, visible)
-                self.assertIn(WARNING_MARKER, visible)
+                self.assertNotIn(WARNING_MARKER, visible)
+                self.assertTrue(any(x.startswith(WARNING_MARKER) for x in messages))
                 reply = paste(" | ".join(tokens))
                 result = engine.restore(key, effective, reply["text"])
                 self.assertTrue(result["substitutions_ok"])

@@ -32,12 +32,14 @@ class PdfUnicode(unittest.TestCase):
         p = {"id": "p", "source": record, "analysis": self.engine.scan("p", record)}
         token = p["analysis"]["entities"][0]["token"]
         out = self.root / "masked.pdf"
-        save_local_delivery(p, self.engine, out, self.root / "vault", restored=False)
+        messages = []
+        save_local_delivery(p, self.engine, out, self.root / "vault", restored=False, warnings_out=messages)
         masked = load_document(out)["text"]
         self.assertIn(token, masked)
         self.assertNotIn("sample@example.test", masked)
         self.assertIn("10 000 ₽", masked)
-        self.assertIn(WARNING_MARKER, masked)
+        self.assertNotIn(WARNING_MARKER, masked)
+        self.assertTrue(any(x.startswith(WARNING_MARKER) for x in messages))
         answer = "Сумма: 10 000 ₽; почта: " + token + " / " + token + "a"
         p["answer"] = {"format": ".paste", "path": "", "text": answer,
                        "sha256": fingerprint(answer.encode("utf-8"))}

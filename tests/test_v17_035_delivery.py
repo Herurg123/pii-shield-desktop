@@ -68,11 +68,13 @@ class CompatibilityDelivery(unittest.TestCase):
             self.assertFalse(d.eligible)
             for ext in (".docx",".pdf",".md",".txt"):
                 out = self.root/("old"+ext)
-                save_local_delivery(p,self.engine,out,self.root/"vault",restored=False)
+                messages = []
+                save_local_delivery(p,self.engine,out,self.root/"vault",restored=False,warnings_out=messages)
                 text = load_document(out,answer=True)["text"]
                 self.assertIn(token,text)
                 self.assertNotIn("sample@example.test",text)
-                self.assertIn("прежним движком",text)
+                self.assertNotIn("прежним движком",text)
+                self.assertTrue(any("прежним движком" in x for x in messages))
                 if ext == ".docx":
                     self.assertEqual(len(Document(out).tables),1)
                 if ext == ".md":

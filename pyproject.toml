@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pii-shield-desktop"
-version = "0.20.012"
+version = "0.20.013"
 description = "Локальное обезличивание документов для Windows"
 readme = "README.md"
 license = "AGPL-3.0-only"

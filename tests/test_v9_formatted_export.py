@@ -144,7 +144,8 @@ class FormattedExportTests(unittest.TestCase):
         before = copy.deepcopy(p)
         original = path.read_bytes()
         out = self.root / "local.xlsx"
-        save_local_delivery(p,engine,out,self.root/"vault",restored=False)
+        messages = []
+        save_local_delivery(p,engine,out,self.root/"vault",restored=False,warnings_out=messages)
         self.assertEqual(p,before)
         self.assertEqual(path.read_bytes(),original)
         result = load_workbook(out)
@@ -158,8 +159,8 @@ class FormattedExportTests(unittest.TestCase):
             self.assertIsNone(actual["B1"].hyperlink)
             self.assertEqual(actual["C1"].value,42)
             self.assertEqual(actual["D1"].value,"=C1+1")
-            self.assertTrue(any("Комментарии и гиперссылки удалены" in str(c.value)
-                                for row in result.worksheets[-1].iter_rows() for c in row))
+            self.assertTrue(any("Комментарии и гиперссылки удалены" in x for x in messages))
+            self.assertNotIn("PII-предупреждения", result.sheetnames)
         finally:
             result.close()
         audit = audit_document(out,out.read_bytes(),load_document(out)["text"])

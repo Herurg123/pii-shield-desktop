@@ -238,4 +238,10 @@ def attach_paste_audit(record):
     digest = _digest(text.encode("utf-8"))
     result["document_audit"] = (audit_text(text, ".paste", digest)
                                 if digest == result.get("sha256") else _failed(".paste", digest))
+    if result.get("clipboard_text_only") is True:
+        report = result["document_audit"]
+        report["findings"].append({"kind": "audit:clipboard-text-only", "message": WARNING_MARKER +
+            "Вставлен только текст: объединения ячеек и оформление таблицы не перенесены."})
+        if report["status"] == "LIMITED":
+            report["status"] = "REVIEW"
     return result

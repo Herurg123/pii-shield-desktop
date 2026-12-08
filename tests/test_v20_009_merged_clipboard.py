@@ -88,7 +88,9 @@ class MergedClipboard(unittest.TestCase):
                 after = store.current()
                 self.assertEqual(after["analysis"], p["analysis"])
                 self.assertEqual(after["source"], p["source"])
-                self.assertIn(MERGED_TEXT_WARNING, after["answer"]["text"])
+                from pii_shield_windows.document_audit import audit_messages
+                self.assertNotIn(MERGED_TEXT_WARNING, after["answer"]["text"])
+                self.assertIn(MERGED_TEXT_WARNING, audit_messages(after["answer"]))
                 self.assertIn("sample@example.test", after["restoration"]["restored"])
                 self.assertEqual(after["restoration"]["token_occurrences"], 1)
                 self.assertFalse(prepare_masked(after, w.engine).external_allowed)

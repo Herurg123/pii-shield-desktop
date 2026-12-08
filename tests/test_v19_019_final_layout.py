@@ -47,7 +47,9 @@ class FinalLayout(unittest.TestCase):
             cells=tables[0].find_all("tr")[2].find_all(["th","td"],recursive=False)
             self.assertEqual([x.get_text(strip=True) for x in cells],[manual_token,""])
             out=root/"masked.pdf"
-            save_local_delivery(p,engine,out,root/"vault",restored=False)
+            messages = []
+            save_local_delivery(p,engine,out,root/"vault",restored=False,warnings_out=messages)
+            self.assertNotIn(FALLBACK_WARNING,messages)
             plain=load_document(out,answer=True)["text"]
             self.assertNotIn(FALLBACK_WARNING," ".join(plain.split()))
             self.assertEqual(plain.count(manual_token),1)

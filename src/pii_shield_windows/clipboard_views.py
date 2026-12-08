@@ -4,7 +4,7 @@ from html import escape
 import re
 from pii_shield.tags import STRICT_TAG_RE
 from .engine import EngineIssue
-from .delivery import prepare_masked, restoration_warnings, LOCAL_MASK, warning_suffix, with_rich_warnings
+from .delivery import prepare_masked, restoration_warnings, LOCAL_MASK, restoration_delivery_project
 from .format_views import restored_html
 from .manual_review import effective_analysis
 from .formatted_export import _masked_units
@@ -42,16 +42,22 @@ def _checked_pair(raw, html):
         raise EngineIssue("Потерян видимый текст.")
     return plain, html
 
-def _fallback(raw):
-    result = raw + warning_suffix((COPY_FALLBACK,))
-    return result, _plain_html(result)
-
 def _docx_checked(html, expected):
     _, before, _ = _clean_html(html)
     if _norm(before) != _norm(expected):
         raise EngineIssue("Видимый текст DOCX не соответствует проверенному результату.")
 
-def restored_clipboard(project, engine, *, warnings_out=None):
+def restored_clipboard(project, engine, *, warnings_out=None, confirm_legacy=None):
+    with restoration_delivery_project(project, engine, confirm_legacy) as (work, extra, verify):
+        messages = []
+        result = _restored_clipboard(work, engine, warnings_out=messages)
+        verify()
+        if warnings_out is not None:
+            warnings_out.extend(dict.fromkeys(tuple(messages) + extra))
+        return result
+
+
+def _restored_clipboard(project, engine, *, warnings_out=None):
     from .restoration_draft import checked_restored_text
     raw = checked_restored_text(project, engine, content_only=True)
     messages = restoration_warnings(project)
@@ -82,42 +88,40 @@ def restored_clipboard(project, engine, *, warnings_out=None):
     return result
 
 
-def masked_clipboard(project, engine, delivery, *, local):
+def masked_clipboard(project, engine, delivery, *, local, warnings_out=None):
     if prepare_masked(project, engine) != delivery:
         raise EngineIssue("Проект или текст изменился.")
     local = local or not delivery.eligible
-    raw = LOCAL_MASK + "\n\n" + delivery.text + warning_suffix(delivery.warnings) if local else delivery.payload
+    raw = delivery.text
+    messages = (LOCAL_MASK,) + delivery.warnings if local else delivery.warnings
     fmt = delivery.source_format
     if fmt not in {".docx", ".md", ".paste", ".pdf"}:
-        return raw, _plain_html(raw)
-    try:
-        if fmt == ".pdf":
-            from .pdf_layout import checked_pdf_html, PDF_LAYOUT_WARNING
-            html = checked_pdf_html(project, engine, restored=False)
-            if not local:
-                raise EngineIssue("PDF допускается только в локальном режиме.")
-            html = html.replace("<body>", "<body><p>" + escape(LOCAL_MASK) + "</p>", 1)
-            _, html = with_rich_warnings(LOCAL_MASK + "\n\n" + delivery.text, html,
-                                         delivery.warnings + (PDF_LAYOUT_WARNING,))
-            raw += warning_suffix((PDF_LAYOUT_WARNING,))
-            if _norm(_visible(html)) != _norm(raw):
-                raise EngineIssue("PDF: текст буфера не совпал.")
-        elif fmt == ".docx":
-            effective, _ = effective_analysis(project)
-            html=masked_docx_html(project["source"],project,effective)
-            _docx_checked(html, delivery.text)
-            if local:
-                html = html.replace("<body>", "<body><p>" + escape(LOCAL_MASK) + "</p>", 1)
-                _, html = with_rich_warnings(LOCAL_MASK + "\n\n" + delivery.text, html, delivery.warnings)
-        else:
-            # Отчёт добавляется как буквальный текст, не Markdown.
-            html = _render(delivery.text)
-            if local:
-                html = re.sub(r"<body\b[^>]*>", lambda m:m.group()+"<p>"+escape(LOCAL_MASK)+"</p>",html,count=1,flags=re.I)
-                _, html = with_rich_warnings(LOCAL_MASK + "\n\n" + delivery.text, html, delivery.warnings)
-            # Для простого текста без разметки сохраняем исходные пробелы.
-            if _norm(_visible(html)) == _norm(raw) and not re.search(r"<(?:h[1-6]|table|ul|ol|strong|em)\b|font-weight:\s*(?:bold|[6-9]00)|font-style:\s*italic",html,re.I):
-                return raw, _plain_html(raw)
-        return _checked_pair(raw, html)
-    except (EngineIssue, RuntimeError, ValueError, TypeError, OSError):
-        return _fallback(raw)
+        result = raw, _plain_html(raw)
+    else:
+        try:
+            if fmt == ".pdf":
+                from .pdf_layout import checked_pdf_html, PDF_LAYOUT_WARNING
+                if not local:
+                    raise EngineIssue("PDF допускается только в локальном режиме.")
+                html = checked_pdf_html(project, engine, restored=False)
+                if _norm(_visible(html)) != _norm(raw):
+                    raise EngineIssue("PDF: текст буфера не совпал.")
+                messages += (PDF_LAYOUT_WARNING,)
+                result = _checked_pair(raw, html)
+            elif fmt == ".docx":
+                effective, _ = effective_analysis(project)
+                html = masked_docx_html(project["source"], project, effective)
+                _docx_checked(html, raw)
+                result = _checked_pair(raw, html)
+            else:
+                html = _render(raw)
+                if _norm(_visible(html)) == _norm(raw) and not re.search(r"<(?:h[1-6]|table|ul|ol|strong|em)\b|font-weight:\s*(?:bold|[6-9]00)|font-style:\s*italic", html, re.I):
+                    result = raw, _plain_html(raw)
+                else:
+                    result = _checked_pair(raw, html)
+        except (EngineIssue, RuntimeError, ValueError, TypeError, OSError):
+            result = raw, _plain_html(raw)
+            messages += (COPY_FALLBACK,)
+    if warnings_out is not None:
+        warnings_out.extend(dict.fromkeys(messages))
+    return result

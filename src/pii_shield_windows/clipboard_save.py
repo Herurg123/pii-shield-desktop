@@ -179,7 +179,7 @@ def save_clipboard_document(project, engine, target, store_root, *, restored=Fal
         if item.get("path") and resolved==Path(item["path"]).resolve():
             raise EngineIssue("Нельзя перезаписывать исходник или ответ.")
     plain,html=(formatted_answer(project, engine, content_only=content_only)
-                if restored else formatted_mask(project, engine))
+                if restored else formatted_mask(project, engine, content_only=content_only))
     with tempfile.TemporaryDirectory(prefix=".pii-clipboard-",dir=target.parent) as folder:
         output=Path(folder)/("result"+target.suffix.lower())
         if output.suffix==".md":

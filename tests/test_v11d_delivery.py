@@ -58,8 +58,10 @@ class DeliveryTests(unittest.TestCase):
         with self.assertRaises(EngineIssue):
             save_masked_delivery(p, self.engine, out, self.root / "vault", d)
         self.assertFalse(out.exists())
-        save_masked_delivery(p, self.engine, out, self.root / "vault", d, local=True)
-        self.assertIn(WARNING_MARKER, out.read_text(encoding="utf-8"))
+        messages = []
+        save_masked_delivery(p, self.engine, out, self.root / "vault", d, local=True, warnings_out=messages)
+        self.assertNotIn(WARNING_MARKER, out.read_text(encoding="utf-8"))
+        self.assertTrue(any(x.startswith(WARNING_MARKER) for x in messages))
 
     def test_clean_csv(self):
         src = self.root / "source.csv"
@@ -84,7 +86,7 @@ class DeliveryTests(unittest.TestCase):
             save_masked_delivery(p, self.engine, out, self.root / "vault", d)
         self.assertFalse(out.exists())
 
-    def test_docx_local_mask_has_report(self):
+    def test_docx_local_mask_has_separate_report(self):
         src = self.root / "source.docx"
         doc = Document()
         doc.add_paragraph("Почта: sample@example.test")
@@ -93,9 +95,11 @@ class DeliveryTests(unittest.TestCase):
         d = prepare_masked(p, self.engine)
         self.assertFalse(d.eligible)
         out = self.root / "result.docx"
-        save_local_delivery(p, self.engine, out, self.root / "vault", restored=False)
+        messages = []
+        save_local_delivery(p, self.engine, out, self.root / "vault", restored=False, warnings_out=messages)
         text = load_document(out)["text"]
-        self.assertIn(WARNING_MARKER, text)
+        self.assertNotIn(WARNING_MARKER, text)
+        self.assertTrue(any(x.startswith(WARNING_MARKER) for x in messages))
         self.assertIn(p["analysis"]["entities"][0]["token"], text)
 
     def test_local_restoration_all_native_formats(self):
@@ -149,8 +153,10 @@ class DeliveryTests(unittest.TestCase):
         d = prepare_masked(p, self.engine)
         self.assertTrue(d.eligible)
         out = self.root / "local.txt"
-        save_masked_delivery(p, self.engine, out, self.root / "vault", d, local=True)
-        self.assertIn(WARNING_MARKER, out.read_text(encoding="utf-8"))
+        messages = []
+        save_masked_delivery(p, self.engine, out, self.root / "vault", d, local=True, warnings_out=messages)
+        self.assertNotIn(WARNING_MARKER, out.read_text(encoding="utf-8"))
+        self.assertTrue(any(x.startswith(WARNING_MARKER) for x in messages))
         answer = self.root / "answer.txt"
         answer.write_text("unchanged", encoding="utf-8")
         p["answer"] = {"path": str(answer)}

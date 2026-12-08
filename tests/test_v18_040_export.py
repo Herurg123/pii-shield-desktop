@@ -44,15 +44,18 @@ class ExportRegression(unittest.TestCase):
         p=self.project(path)
         token=p["analysis"]["entities"][0]["token"]
         out=self.root/"masked.md"
-        save_local_delivery(p,self.engine,out,self.root/"vault",restored=False)
+        messages = []
+        save_local_delivery(p,self.engine,out,self.root/"vault",restored=False,warnings_out=messages)
         text=out.read_text(encoding="utf-8")
         self.assertIn("# Сводка",text)
         self.assertIn("| Последние изменения",text.replace("**",""))
         self.assertIn(token,text)
         self.assertIn("Сведения получены",text)
         self.assertIn("10 000 ₽",text)
-        self.assertIn(MD_LAYOUT_WARNING,text)
+        self.assertNotIn(MD_LAYOUT_WARNING,text)
+        self.assertIn(MD_LAYOUT_WARNING,messages)
         self.assertNotIn(CONVERT_WARNING,text)
+        self.assertNotIn(CONVERT_WARNING,messages)
         self.assertNotIn("sample@example.test",text)
 
     def test_explicit_full_width_middle_row_markdown(self):
@@ -92,14 +95,16 @@ class ExportRegression(unittest.TestCase):
         p=self.project(path)
         token=p["analysis"]["entities"][0]["token"]
         out=self.root/"masked.docx"
-        save_local_delivery(p,self.engine,out,self.root/"vault",restored=False)
+        messages = []
+        save_local_delivery(p,self.engine,out,self.root/"vault",restored=False,warnings_out=messages)
         self.assertEqual(path.read_bytes(),original)
         result=Document(out)
         self.assertEqual(len(result.tables),1)
         visible=load_document(out,answer=True)["text"]
         self.assertIn(token,visible)
         self.assertNotIn("sample@example.test",visible)
-        self.assertIn("Внешние гиперссылки удалены",visible)
+        self.assertNotIn("Внешние гиперссылки удалены",visible)
+        self.assertTrue(any("Внешние гиперссылки удалены" in x for x in messages))
         with ZipFile(out) as package:
             for name in package.namelist():
                 if name.endswith((".xml",".rels")):
