@@ -7,7 +7,10 @@ from docx import Document
 from PySide6.QtCore import QMimeData
 from PySide6.QtWidgets import QApplication, QDialog, QTextBrowser
 from pii_shield_windows.engine import ScopedDocsMaskedProbe, fingerprint, load_document
-from pii_shield_windows.delivery import save_local_delivery
+from pii_shield_windows.delivery import LOCAL_MASK, save_local_delivery
+from pii_shield_windows.format_views import CONVERT_WARNING
+from pii_shield_windows.pdf_formatted import LAYOUT_WARNING, FALLBACK_WARNING
+from pii_shield_windows.token_restore import WARNING_MARKER
 from pii_shield_windows.format_views import save_choices, restored_html
 from pii_shield_windows.rich_clipboard import from_mime, _render
 from pii_shield_windows.ui import MainWindow, AnswerRichView
@@ -41,12 +44,27 @@ class FormatViews(unittest.TestCase):
         p = self.project()
         for ext in (".docx", ".pdf", ".md", ".txt"):
             out = self.root / ("masked" + ext)
-            save_local_delivery(p, self.engine, out, self.root / "vault", restored=False)
+            messages = []
+            approved = []
+            def approve(report):
+                self.assertFalse(out.exists())
+                approved.extend(report)
+                self.assertIn(LOCAL_MASK, report)
+                return True
+            save_local_delivery(p, self.engine, out, self.root / "vault",
+                                restored=False, warnings_out=messages, approve=approve)
             text = load_document(out)["text"]
-            self.assertIn(p["analysis"]["entities"][0]["token"], text)
+            token = p["analysis"]["entities"][0]["token"]
+            self.assertIn(token, text)
             self.assertNotIn("sample@example.test", text)
+            self.assertEqual(" ".join(text.split()), "Почта: " + token)
+            self.assertNotIn(WARNING_MARKER, text)
+            self.assertEqual(messages, approved)
+            self.assertIn(LOCAL_MASK, messages)
             if ext == ".pdf":
-                self.assertIn("При конвертации", text)
+                self.assertNotIn("При конвертации", text)
+                self.assertTrue(LAYOUT_WARNING in messages or
+                                (CONVERT_WARNING in messages and FALLBACK_WARNING in messages))
 
     def test_docx_views(self):
         p = self.project()
