@@ -115,48 +115,160 @@ class MatchAndHighlightTests(unittest.TestCase):
         ))
 
     def test_csv_review_only_org_hint_is_visible_without_replacement(self):
-        from PySide6.QtWidgets import QPushButton
-        from pii_shield_windows.engine import ScopedDocsMaskedProbe
+        import copy
+        from PySide6.QtWidgets import QPushButton, QLabel, QMessageBox
+        from pii_shield_windows.engine import ScopedDocsMaskedProbe, EngineIssue
         from pii_shield_windows.manual_review import effective_analysis
-        # The incomplete quoted name deliberately exercises the accepted
-        # engine's ambiguous organization detector, not a simulated finding.
+        from pii_shield_windows.delivery import prepare_masked
+        from pii_shield_windows.text_coordinates import qt_text_span
+        # Исходный исторический CSV сохранён: реальные незакрытые кавычки,
+        # реальный детектор ORG_AMBIGUOUS, никаких подмен findings.
         self.window.close()
         self.window = MainWindow(self.store, ScopedDocsMaskedProbe())
         path = Path(self.temp.name) / "synthetic.csv"
         path.write_bytes('Заголовок;Значение\r\nОрганизация;ООО "Условное название\r\nПримечание;42\r\n'.encode("utf-8"))
         self.window.load_source_path(str(path))
         before = self.store.snapshot()
-        effective, issues = effective_analysis(self.store.current())
-        expected = [i for i in issues if i["kind"]=="ORG_AMBIGUOUS"]
-        self.assertTrue(expected)
-        self.assertTrue(all(i["navigation_kind"]=="literal" for i in expected))
-        checked = []
+        project_before = copy.deepcopy(self.store.current())
+        original_bytes = path.read_bytes()
+        effective, issues = effective_analysis(project_before)
+        expected = [i for i in issues if i["kind"] == "ORG_AMBIGUOUS"]
+        self.assertEqual(len(expected), 1)
+        finding = expected[0]
+        self.assertEqual(finding["value"], 'ООО "')
+        self.assertEqual(finding["navigation_kind"], "literal")
+        self.assertFalse(finding["replaceable"])
+        self.assertFalse(finding["structural"])
+        self.assertEqual(finding["length"], 0)
+        self.assertEqual(len(finding["navigation"]), 1)
+        a, b = finding["navigation"][0]
+        self.assertEqual(effective["masked"][a:b], finding["value"])
+        self.assertEqual(effective["masked"].count(finding["value"]), 1)
+        self.assertTrue(effective["masked"][b:].startswith("Условное название"))
+        self.assertFalse(prepare_masked(project_before, self.window.engine).external_allowed)
+        errors = []
+        exceptions = []
+        visited = []
+
+        def check_mask(value, start, end):
+            current = self.store.current()
+            after, _ = effective_analysis(current)
+            manual = [e for e in after["entities"] if e.get("manual")]
+            self.assertEqual(len(manual), 1)
+            token = manual[0]["token"]
+            self.assertEqual(manual[0]["label"], "CUSTOM")
+            self.assertEqual(manual[0]["value"], value)
+            self.assertEqual(manual[0]["count"], 1)
+            self.assertEqual(after["masked"], effective["masked"][:start] + token + effective["masked"][end:])
+            self.assertEqual(current["review_decisions"],
+                             [{"kind": "manual:selection", "value": value, "action": "mask"}])
+            self.assertEqual(current["analysis"], project_before["analysis"])
+            self.assertEqual(current["source"], project_before["source"])
+            self.assertEqual(path.read_bytes(), original_bytes)
+            # Сверяем каждое прежнее соответствие, даже если исходный
+            # CSV не содержал иных автоматически заменённых объектов.
+            for key, entry in effective["vault"]["entities"].items():
+                self.assertEqual(after["vault"]["entities"][key], entry)
+            for key in ("project_id", "source_sha256", "adapter", "tag_scope_v1"):
+                self.assertEqual(after["vault"]["meta"][key], effective["vault"]["meta"][key])
+            report = self.window.engine.restore(current["id"], after, after["masked"], mode="original")
+            self.assertTrue(report["substitutions_ok"])
+            self.assertEqual(report["restored"], project_before["source"]["text"])
+            delivery = prepare_masked(current, self.window.engine)
+            self.assertFalse(delivery.eligible)
+            self.assertFalse(delivery.external_allowed)
+            self.assertTrue(any("Ручные решения" in msg for msg in delivery.warnings))
+            foreign = copy.deepcopy(current)
+            foreign["analysis"]["vault"]["meta"]["project_id"] = "foreign"
+            with self.assertRaises(EngineIssue):
+                effective_analysis(foreign)
+
         def capture(dialog):
-            area = dialog.findChild(QPlainTextEdit,"masked_preview_text")
-            items = dialog.findChild(QListWidget,"review_issues")
-            for n in range(items.count()):
-                item = items.item(n)
-                finding = item.data(Qt.ItemDataRole.UserRole+2)
-                if finding["kind"] != "ORG_AMBIGUOUS":
-                    continue
-                items.setCurrentRow(n)
-                items.itemClicked.emit(item)
-                nav = item.data(Qt.ItemDataRole.UserRole+3)
-                self.assertTrue(nav)
-                self.assertEqual(area.textCursor().position(),nav[0][0])
-                self.assertFalse(area.textCursor().hasSelection())
-                self.assertTrue(any(x.cursor.selectedText()==finding["value"]
-                                    and x.format.background().color().name()=="#ffa747"
-                                    for x in area.extraSelections()))
-                self.assertFalse(dialog.findChild(QPushButton,"manual_mask").isEnabled())
-                self.assertFalse(dialog.findChild(QPushButton,"manual_ignore").isEnabled())
-                checked.append(finding["value"])
+            # Ошибка проверки внутри exec раньше перехватывалась общим
+            # обработчиком PREVIEW-OPEN. Возвращаем именно её после выхода,
+            # чтобы повторный CI показывал исходное упавшее утверждение.
+            try:
+                area = dialog.findChild(QPlainTextEdit, "masked_preview_text")
+                items = dialog.findChild(QListWidget, "review_issues")
+                button = dialog.findChild(QPushButton, "manual_mask")
+                ignore = dialog.findChild(QPushButton, "manual_ignore")
+                manual = dialog.findChild(QPushButton, "manual_selection")
+                undo = dialog.findChild(QPushButton, "manual_undo")
+                label = dialog.findChild(QLabel, "manual_proposed_token")
+                def select_org():
+                    indexes = [n for n in range(items.count())
+                               if items.item(n).data(Qt.ItemDataRole.UserRole+2)["kind"] == "ORG_AMBIGUOUS"]
+                    self.assertEqual(len(indexes), 1)
+                    n = indexes[0]
+                    item = items.item(n)
+                    items.setCurrentRow(n)
+                    items.itemClicked.emit(item)
+                    nav = item.data(Qt.ItemDataRole.UserRole+3)
+                    self.assertTrue(nav)
+                    self.assertEqual(area.textCursor().position(), nav[0][0])
+                    self.assertFalse(area.textCursor().hasSelection())
+                    self.assertTrue(any(x.cursor.selectedText() == finding["value"]
+                                        and x.format.background().color().name() == "#ffa747"
+                                        for x in area.extraSelections()))
+                    self.assertTrue(button.isEnabled())
+                    self.assertFalse(ignore.isEnabled())
+                    self.assertTrue(manual.isEnabled())
+                    self.assertIn("Если согласны с оранжевым выделением", label.text())
+                    self.assertIn("Обезличить выделенное", label.text())
+                select_org()
+                # Подсветка сама ничего не заменяет.
+                self.assertEqual(self.store.snapshot(), before)
+                with patch.object(QMessageBox, "question", side_effect=AssertionError("Лишний вопрос при одном совпадении")):
+                    button.click()
+                self.assertEqual(errors, [])
+                check_mask(finding["value"], a, b)
+                self.assertTrue(undo.isEnabled())
+                undo.click()
+                self.assertEqual(errors, [])
+                restored_effective, _ = effective_analysis(self.store.current())
+                self.assertEqual(restored_effective["masked"], effective["masked"])
+                self.assertEqual(restored_effective["vault"], effective["vault"])
+                self.assertEqual(self.store.current().get("review_decisions", []),
+                                 project_before.get("review_decisions", []))
+                select_org()
+                # Слишком узкую подсветку можно скорректировать до полного
+                # нужного названия. Не затрагиваем соседние ячейки CSV.
+                full = 'ООО "Условное название'
+                end = a + len(full)
+                self.assertEqual(effective["masked"][a:end], full)
+                first, last = qt_text_span(area.toPlainText(), a, len(full))
+                cursor = area.textCursor()
+                cursor.setPosition(first)
+                cursor.setPosition(last, QTextCursor.MoveMode.KeepAnchor)
+                area.setTextCursor(cursor)
+                self.assertEqual(area.textCursor().selectedText(), full)
+                state_before_cancel = self.store.snapshot()
+                with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No):
+                    manual.click()
+                self.assertEqual(self.store.snapshot(), state_before_cancel)
+                with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+                    manual.click()
+                self.assertEqual(errors, [])
+                check_mask(full, a, end)
+                undo.click()
+                self.assertEqual(errors, [])
+                final, _ = effective_analysis(self.store.current())
+                self.assertEqual(final["masked"], effective["masked"])
+                self.assertEqual(final["vault"], effective["vault"])
+                self.assertEqual(self.store.current()["analysis"], project_before["analysis"])
+                self.assertEqual(self.store.current().get("review_decisions", []),
+                                 project_before.get("review_decisions", []))
+                self.assertEqual(path.read_bytes(), original_bytes)
+                visited.append(True)
+            except Exception as exc:
+                exceptions.append(exc)
             return 0
-        with patch.object(QDialog,"exec",capture),patch.object(self.window,"_error") as err:
+        with patch.object(QDialog, "exec", capture), patch.object(self.window, "_error", side_effect=errors.append):
             self.window.preview_masked()
-            err.assert_not_called()
-        self.assertEqual(len(checked),len(expected))
-        self.assertEqual(self.store.snapshot(),before)
+        if exceptions:
+            raise exceptions[0]
+        self.assertEqual(errors, [])
+        self.assertEqual(visited, [True])
 
     def test_crlf_and_emoji_spans_select_exact_risky_text(self):
         # Вымышленные регистрационные строки и даты из будущего для проверки координат.
