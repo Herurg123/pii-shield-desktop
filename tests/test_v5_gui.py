@@ -171,7 +171,14 @@ class MatchAndHighlightTests(unittest.TestCase):
                 self.assertEqual(after["vault"]["entities"][key], entry)
             for key in ("project_id", "source_sha256", "adapter", "tag_scope_v1"):
                 self.assertEqual(after["vault"]["meta"][key], effective["vault"]["meta"][key])
-            report = self.window.engine.restore(current["id"], after, after["masked"], mode="original")
+            # Диагностика контракта, а не исправление приложения.
+            rejected = self.window.engine.restore(current["id"], after, after["masked"], mode="original")
+            self.assertFalse(rejected["substitutions_ok"])
+            self.assertIn("Нет эталона исходного текста для посимвольной проверки.", rejected["issues"])
+            self.assertEqual(rejected["restored"], project_before["source"]["text"])
+            report = self.window.engine.restore(current["id"], {**after, "source_text": project_before["source"]["text"]}, after["masked"], mode="original")
+            self.assertEqual(report["issues"], [], report["issues"])
+            print("CSV_ORIGINAL_RESTORE_WITH_REFERENCE_PASS", len(value), flush=True)
             self.assertTrue(report["substitutions_ok"])
             self.assertEqual(report["restored"], project_before["source"]["text"])
             delivery = prepare_masked(current, self.window.engine)
@@ -236,7 +243,12 @@ class MatchAndHighlightTests(unittest.TestCase):
                 full = 'ООО "Условное название'
                 end = a + len(full)
                 self.assertEqual(effective["masked"][a:end], full)
-                first, last = qt_text_span(area.toPlainText(), a, len(full))
+                from pii_shield_windows.text_coordinates import project_review_spans, raw_selection
+                mapped = project_review_spans(effective["masked"], area.toPlainText(), [
+                    {"position": a, "length": len(full), "value": full}
+                ])
+                _, first, last = mapped[0]
+                self.assertEqual(raw_selection(effective["masked"], area.toPlainText(), first, last), full)
                 cursor = area.textCursor()
                 cursor.setPosition(first)
                 cursor.setPosition(last, QTextCursor.MoveMode.KeepAnchor)
