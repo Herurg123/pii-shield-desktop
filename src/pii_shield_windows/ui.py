@@ -57,7 +57,7 @@ from .entity_links import linked_rows
 from .text_coordinates import qt_text_span, project_review_spans, project_review_navigation, project_review_anchor, raw_selection
 from .manual_review import (effective_analysis, set_decision, suggestion_for, _candidate_spans,
                             decisions_of, review_history_text, pin_manual_tokens, mask_block_reason, legacy_token_guard,
-                            can_review_address, review_pending)
+                            can_review_address, review_pending, highlighted_manual_choice)
 from .document_drafts import create_unverified_document
 from .restoration_draft import checked_restored_text, write_new_restored_txt
 from .formatted_restore import FORMATS, RESTORE_FORMATS, save_formatted_restoration
@@ -2163,6 +2163,8 @@ class MainWindow(QMainWindow):
                 issues = [issue for issue, _, _ in mapped_issues]
                 issue_state["issues"] = issues
                 issue_state["masked"] = effective["masked"]
+                issue_state["project_id"] = p["id"]
+                issue_state["review_fields"] = copy.deepcopy(self._review_fields(p))
                 issue_heading.setText(f"Что ещё нужно проверить: {len(issues)}")
                 with QSignalBlocker(issue_list):
                     issue_list.clear()
@@ -2218,6 +2220,7 @@ class MainWindow(QMainWindow):
 
             def activate_issue():
                 """Активный оранжевый, оставшиеся подозрения голубые."""
+                issue_state["highlight_choice"] = None
                 index = issue_list.currentRow()
                 issues = issue_state["issues"]
                 if index < 0 or index >= len(issues):
@@ -2256,6 +2259,34 @@ class MainWindow(QMainWindow):
                     ):
                         blocked = "Не подтверждены точные границы всех совпадений. Выделите только нужный фрагмент."
                 if blocked:
+                    # Оранжевый буквальный фрагмент можно принять как ручной
+                    # выбор. Ориентир страницы или неоднозначная подсветка
+                    # не становится разрешением на замену.
+                    p = self._current()
+                    if p["analysis"]["vault"]["meta"].get("tag_scope_v1"):
+                        proposed_manual = highlighted_manual_choice(
+                            issue_state["masked"], finding, p["source"]["format"], legacy=legacy)
+                        if proposed_manual is not None:
+                            choice, (a, b), count = proposed_manual
+                            mapped = project_review_spans(
+                                issue_state["masked"], area.toPlainText(),
+                                [{"position": a, "length": b-a, "value": choice["value"]}])
+                            _, first, last = mapped[0]
+                            exact = (selected.data(Qt.ItemDataRole.UserRole),
+                                     selected.data(Qt.ItemDataRole.UserRole + 1))
+                            navigation = selected.data(Qt.ItemDataRole.UserRole + 3) or []
+                            if (exact == (first, last) or
+                                    (exact == (None, None) and list(map(tuple, navigation)) == [(first, last)])):
+                                if raw_selection(issue_state["masked"], area.toPlainText(), first, last) == choice["value"]:
+                                    issue_state["highlight_choice"] = proposed_manual
+                if issue_state["highlight_choice"] is not None:
+                    decision_label.setText(
+                        f"Найдено: {finding['value']}\n" + finding["reason"] + "\n"
+                        "Если согласны с оранжевым выделением, нажмите «Обезличить». "
+                        "Это ручное подтверждение фрагмента, а не автоматическая проверка его границ. "
+                        "Если нужно скорректировать границы, выделите нужный текст и нажмите "
+                        "«Обезличить выделенное». Не захватывайте псевдонимы.")
+                elif blocked:
                     note = ""
                     if not finding["length"]:
                         mode = finding.get("navigation_kind")
@@ -2295,10 +2326,11 @@ class MainWindow(QMainWindow):
                     proposed = suggestion_for(self._current(), finding)
                     decision_label.setText(
                         f"Найдено: {finding['value']}  →  Предлагаемая замена: {proposed}. "
-                        "Если значение нужно скрыть, нажмите «Обезличить» (все подтверждённые совпадения). "
+                        "Если согласны с оранжевым выделением, нажмите «Обезличить» (все подтверждённые совпадения). "
+                        "Для корректировки границ выделите нужный текст и нажмите «Обезличить выделенное». "
                         "Если точно не нужно скрывать — «Игнорировать». При сомнении оставьте предупреждение."
                     )
-                mask_button.setEnabled(not blocked)
+                mask_button.setEnabled(not blocked or issue_state["highlight_choice"] is not None)
                 ignore_button.setEnabled(can_review_address(finding) or (bool(finding["value"]) and finding["length"] > 0 and not finding.get("structural")))
                 extra = []
                 for number, other in enumerate(issues):
@@ -2415,6 +2447,56 @@ class MainWindow(QMainWindow):
                 if index < 0 or index >= len(issue_state["issues"]):
                     return
                 finding = issue_state["issues"][index]
+                if not issue_state["mapping_ok"]:
+                    return
+                if action == "mask":
+                    if not mask_button.isEnabled():
+                        return
+                    if issue_state.get("highlight_choice") is not None:
+                        shown = area.toPlainText()
+                        try:
+                            def recheck_highlight():
+                                p = self._current()
+                                if (not p or p["id"] != issue_state["project_id"]
+                                        or self._review_fields(p) != issue_state["review_fields"]):
+                                    raise EngineIssue("Проект изменился. Откройте просмотр снова.")
+                                effective, current_issues = effective_analysis(p)
+                                if (effective["masked"] != issue_state["masked"]
+                                        or finding not in current_issues
+                                        or not review_pending(finding)):
+                                    raise EngineIssue("Подозрение изменилось. Выберите его снова.")
+                                choice = highlighted_manual_choice(
+                                    effective["masked"], finding, p["source"]["format"],
+                                    legacy=legacy_token_guard(p))
+                                if (choice != issue_state["highlight_choice"] or
+                                        issue_list.currentRow() != index or area.toPlainText() != shown):
+                                    raise EngineIssue("Границы подозрения изменились.")
+                                proposed, (a, b), _ = choice
+                                mapped = project_review_spans(effective["masked"], area.toPlainText(),
+                                    [{"position": a, "length": b-a, "value": proposed["value"]}])
+                                _, first, last = mapped[0]
+                                if raw_selection(effective["masked"], area.toPlainText(), first, last) != proposed["value"]:
+                                    raise EngineIssue("Не подтверждён текст оранжевого фрагмента.")
+                                return choice
+                            choice, span, count = recheck_highlight()
+                            if count > 1 and QMessageBox.question(
+                                    popup, "Ручной объект",
+                                    f"Заменить все точные совпадения оранжевого фрагмента ({count}) "
+                                    "отдельным псевдонимом CUSTOM? Проверьте, что это нужные данные.",
+                                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                    QMessageBox.StandardButton.No,
+                            ) != QMessageBox.StandardButton.Yes:
+                                return
+                            recheck_highlight()
+                            # Тот же проверенный путь, что у «Обезличить выделенное»:
+                            # исходный файл, геометрия, границы слов и Vault.
+                            self._save_review_choice(choice, "mask")
+                            safe_display_issues()
+                        except (EngineIssue, StorageError, ValueError) as exc:
+                            self._error(str(exc))
+                        except Exception:
+                            self._error("Не удалось сохранить ручное решение. Изменения заблокированы.")
+                        return
                 if action == "ignore" and can_review_address(finding):
                     if QMessageBox.question(
                         popup, "Проверка адреса",

@@ -1,4 +1,4 @@
-"""Проверки 0.20.013, только синтетические данные."""
+"""Проверки 0.20.014, только синтетические данные."""
 import re
 import tempfile
 import unittest
@@ -341,7 +341,7 @@ class FinalUI(unittest.TestCase):
         from bs4 import BeautifulSoup
         from pii_shield_windows.about import ABOUT_HTML
         from pii_shield_windows import __version__
-        self.assertEqual(__version__,"0.20.013")
+        self.assertEqual(__version__,"0.20.014")
         items,height=self.w.notice.roadmap._positions(1000)
         self.assertEqual([i for i,*_ in items],[1,2,3,4,5])
         for _,badge,label,_ in items:

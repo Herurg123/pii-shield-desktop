@@ -399,6 +399,46 @@ def effective_analysis(project: dict) -> tuple[dict, list[dict]]:
     return result, issues
 
 
+def highlighted_manual_choice(text, issue, source_format, *, legacy=False):
+    """Точный оранжевый фрагмент как ручной выбор, не разрешение детектора."""
+    if (issue.get("structural") or issue.get("geometry_group")
+            or issue.get("kind") in {"paranoid:address-geometry", "paranoid:person-boundary",
+                                     "paranoid:docx-email-boundary"}):
+        return None
+    value = issue.get("value")
+    if not isinstance(value, str) or not value.strip() or len(value) > 300:
+        return None
+    start, length = issue.get("position"), issue.get("length")
+    if type(start) is not int or type(length) is not int:
+        return None
+    if length > 0:
+        end = start + length
+        if issue.get("navigation") and (issue.get("navigation_kind") != "literal"
+                or issue["navigation"] != [[start, end]]):
+            return None
+    elif length == 0 and issue.get("navigation_kind") == "literal":
+        navigation = issue.get("navigation")
+        if not isinstance(navigation, (list, tuple)) or len(navigation) != 1:
+            return None
+        span = navigation[0]
+        if not isinstance(span, (list, tuple)) or len(span) != 2:
+            return None
+        start, end = span
+    else:
+        return None
+    if (type(start) is not int or type(end) is not int
+            or not 0 <= start < end <= len(text) or text[start:end] != value):
+        return None
+    multiline = any(c in value for c in "\r\n\u2028\u2029")
+    if multiline and source_format != ".pdf":
+        return None
+    kind = "manual:pdf-cell" if multiline else "manual:selection"
+    spans = _candidate_spans(text, kind, value, legacy=legacy)
+    if (start, end) not in spans:
+        return None
+    return {"kind": kind, "value": value}, (start, end), len(spans)
+
+
 def set_decision(project: dict, issue: dict, action: str) -> dict:
     """Подготовить новое состояние проекта; запись в Vault выполняется атомарно store."""
     if action not in {"mask", "ignore"}:
