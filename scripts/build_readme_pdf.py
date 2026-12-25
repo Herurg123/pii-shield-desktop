@@ -20,6 +20,7 @@ LINKS = frozenset({
 })
 # Два точных набора: README комплекта и README исходников Desktop.
 DESKTOP_LINKS = LINKS | frozenset({
+    "https://forms.yandex.ru/u/6b27582f902902cb4eab7445",
     "https://github.com/Herurg123/pii-shield-releases",
     "https://github.com/Herurg123/pii-shield-releases/actions/runs/47678800011",
     "https://github.com/Herurg123/pii-shield-desktop/tree/archive/first-release-2026-12-07",
