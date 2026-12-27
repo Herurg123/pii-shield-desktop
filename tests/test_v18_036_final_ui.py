@@ -1,4 +1,4 @@
-"""Проверки 0.20.014, только синтетические данные."""
+"""Проверки 0.20.015, только синтетические данные."""
 import re
 import tempfile
 import unittest
@@ -341,7 +341,7 @@ class FinalUI(unittest.TestCase):
         from bs4 import BeautifulSoup
         from pii_shield_windows.about import ABOUT_HTML
         from pii_shield_windows import __version__
-        self.assertEqual(__version__,"0.20.014")
+        self.assertEqual(__version__,"0.20.015")
         items,height=self.w.notice.roadmap._positions(1000)
         self.assertEqual([i for i,*_ in items],[1,2,3,4,5])
         for _,badge,label,_ in items:
@@ -354,6 +354,7 @@ class FinalUI(unittest.TestCase):
         self.assertIn(url,ABOUT_LINKS)
         self.assertIn(url,[x["href"] for x in BeautifulSoup(ABOUT_HTML,"html.parser").find_all("a")])
         self.assertEqual(len(ABOUT_LINKS),4)
+        self.assertTrue(all(not link.startswith("https://github.com/Herurg123/") or link in {"https://github.com/Herurg123/pii-shield-releases/releases", "https://github.com/Herurg123/pii-shield-core"} for link in ABOUT_LINKS))
         self.assertNotIn("https://rybalka.one/#pet-projects",ABOUT_LINKS)
         soup=BeautifulSoup(ABOUT_HTML,"html.parser")
         from pii_shield_windows.about import ABOUT_ICON_URL, AUTHOR_URL

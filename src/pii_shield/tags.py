@@ -21,7 +21,7 @@ from typing import Iterable
 #: Полный перечень меток. Добавление новой метки — только сюда.
 LABELS = (
     "PERSON", "ORG", "EMAIL", "PHONE", "ADDRESS", "BIRTHDATE", "DATE",
-    "PASSPORT", "SNILS", "INN", "OGRN", "KPP", "BIK", "ACCOUNT", "CARD", "DOCDATE",
+    "PASSPORT", "SNILS", "INN", "IIN", "BIN", "OGRN", "KPP", "BIK", "ACCOUNT", "CARD", "DOCDATE",
     "IBAN", "POLICY", "LICENSE", "PLATE", "IP", "URL", "HANDLE", "LOGIN",
     "DOCNUM", "GEO", "CUSTOM",
 )

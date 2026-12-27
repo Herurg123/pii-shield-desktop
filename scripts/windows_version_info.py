@@ -33,6 +33,8 @@ def engine_stage():
 
     commit = field("engine_commit")
     manifest = json.loads((ROOT / "docs/ENGINE_SNAPSHOT.json").read_text(encoding="utf-8"))
+    if manifest.get("status", "").startswith("PRELIMINARY_"):
+        raise ValueError("Предварительный снимок движка нельзя собирать в испытательный EXE")
     if not isinstance(commit, str) or not re.fullmatch(r"sha256:[a-f0-9]{64}", commit) or commit != manifest["engine_identity"]:
         raise ValueError("EXE metadata engine commit does not match verified snapshot")
     version = field("version")

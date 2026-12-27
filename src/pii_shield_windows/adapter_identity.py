@@ -6,7 +6,8 @@
 """
 import hashlib
 
-CURRENT = "pii-shield-core-0.1.0rc5-v1"
+CURRENT = "pii-shield-core-0.1.0rc6-v1"
+_PREVIOUS_RC5 = "pii-shield-core-0.1.0rc5-v1"
 _PREVIEW_G = "pii-shield-core-stage29g-v1"
 CURRENT_SCOPED = CURRENT + "-scope-v1"
 PUBLIC_LEGACY = "public-docs-masked-v1-probe"
@@ -40,6 +41,10 @@ def classify(value):
         return CURRENT, False, True, True
     if value == CURRENT_SCOPED:
         return CURRENT_SCOPED, True, True, True
+    if value == _PREVIOUS_RC5:
+        return "legacy-rc5", False, True, False
+    if value == _PREVIOUS_RC5 + "-scope-v1":
+        return "legacy-rc5-scope-v1", True, True, False
     if value == _PREVIEW_G:
         return "legacy-preview-g", False, True, False
     if value == _PREVIEW_G + "-scope-v1":

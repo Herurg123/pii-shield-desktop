@@ -1,0 +1,431 @@
+{
+  "status": "REFERENCE_PROFILE_FROM_ACCEPTED_WINDOWS_RELEASE_PLUS_PRIVATE_TEST_OVERLAY_NOT_NEW_RUNTIME_ACCEPTANCE",
+  "platform": "win_amd64",
+  "python": "3.12.16",
+  "python_provider": "python-build-standalone 20261201; exact archived bootstrap in Releases",
+  "public_core_commit": "c527aef91bb4a379fdd01f3e903f5d198826ae514dfef49fedfddce658f8e4b9",
+  "releases_commit": "cb991ac87cdd67aaf8934c6e807ba065aa930424a28602ac451f771971b29ced",
+  "release_runtime_script": "release/windows/build_candidate_runtime.py",
+  "release_runtime_script_git_blob": "2e3cc0a2d646a503e8c452bebf5f5a60fc746ff002bf444fefa875b688d948a2",
+  "release_runtime_script_content_sha256": "d6905c63038b20ff798d5ca5ac7311ed5e73ee2192e3bca9f68a4aded2c47d3f",
+  "historical_release_test_run": 48285580283,
+  "all_release_wheels": [
+    {
+      "bytes": 21228,
+      "filename": "altgraph-0.17.5-py2.py3-none-any.whl",
+      "groups": [
+        "build"
+      ],
+      "name": "altgraph",
+      "sha256": "f3a22400bce1b0c701683820ac4f3b159cd301acab067c51c653e06961600597",
+      "version": "0.17.5"
+    },
+    {
+      "bytes": 107721,
+      "filename": "beautifulsoup4-4.14.3-py3-none-any.whl",
+      "groups": [
+        "runtime"
+      ],
+      "name": "beautifulsoup4",
+      "sha256": "0918bfe44902e6ad8d57732ba310582e98da931428d231a5ecb9e7c703a735bb",
+      "version": "4.14.3"
+    },
+    {
+      "bytes": 185919,
+      "filename": "cffi-2.1.1-cp312-cp312-win_amd64.whl",
+      "groups": [
+        "runtime"
+      ],
+      "name": "cffi",
+      "sha256": "f53e442b08449d42821fa4a4fba000095af9f62742a500f978a9f557ec44339a",
+      "version": "2.1.1"
+    },
+    {
+      "bytes": 207486,
+      "filename": "charset_normalizer-3.5.2-cp312-cp312-win_amd64.whl",
+      "groups": [
+        "runtime"
+      ],
+      "name": "charset-normalizer",
+      "sha256": "780fbe7cab297b81dad9fb8dc5eb003c0468ffb0d9e5f65068c53a34661a96bc",
+      "version": "3.5.2"
+    },
+    {
+      "bytes": 25335,
+      "filename": "colorama-0.4.6-py2.py3-none-any.whl",
+      "groups": [
+        "test"
+      ],
+      "name": "colorama",
+      "sha256": "4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6",
+      "version": "0.4.6"
+    },
+    {
+      "bytes": 3968981,
+      "filename": "cryptography-51.0.1-cp311-abi3-win_amd64.whl",
+      "groups": [
+        "runtime"
+      ],
+      "name": "cryptography",
+      "sha256": "4cff43c6fde29acf0466adca952a9be5832e08fc4486d2e2bc500578b15c4854",
+      "version": "51.0.1"
+    },
+    {
+      "bytes": 18059,
+      "filename": "et_xmlfile-2.0.0-py3-none-any.whl",
+      "groups": [
+        "runtime"
+      ],
+      "name": "et-xmlfile",
+      "sha256": "7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa",
+      "version": "2.0.0"
+    },
+    {
+      "bytes": 7552,
+      "filename": "iniconfig-2.3.1-py3-none-any.whl",
+      "groups": [
+        "test"
+      ],
+      "name": "iniconfig",
+      "sha256": "9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7",
+      "version": "2.3.1"
+    },
+    {
+      "bytes": 4067467,
+      "filename": "lxml-6.2.1-cp312-cp312-win_amd64.whl",
+      "groups": [
+        "runtime"
+      ],
+      "name": "lxml",
+      "sha256": "104de12ae0c6fae326225dd5f4b04e73226378acab0e4656b151515a7ab8fff7",
+      "version": "6.2.1"
+    },
+    {
+      "bytes": 96951,
+      "filename": "markdown_it_py-4.3.0-py3-none-any.whl",
+      "groups": [
+        "runtime"
+      ],
+      "name": "markdown-it-py",
+      "sha256": "7aa1511a46c39138de78d9eba92ce47e63124d8003fc98b3a351909e04239efa",
+      "version": "4.3.0"
+    },
+    {
+      "bytes": 15724,
+      "filename": "markdownify-1.2.2-py3-none-any.whl",
+      "groups": [
+        "runtime"
+      ],
+      "name": "markdownify",
+      "sha256": "3f02d3cc52714084d6e589f70397b6fc9f2f3a8531481bf35e8cc39f975e186a",
+      "version": "1.2.2"
+    },
+    {
+      "bytes": 9979,
+      "filename": "mdurl-0.1.2-py3-none-any.whl",
+      "groups": [
+        "runtime"
+      ],
+      "name": "mdurl",
+      "sha256": "84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8",
+      "version": "0.1.2"
+    },
+    {
+      "bytes": 250910,
+      "filename": "openpyxl-3.1.5-py2.py3-none-any.whl",
+      "groups": [
+        "runtime"
+      ],
+      "name": "openpyxl",
+      "sha256": "5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2",
+      "version": "3.1.5"
+    },
+    {
+      "bytes": 140049,
+      "filename": "packaging-26.4-py3-none-any.whl",
+      "groups": [
+        "build",
+        "test"
+      ],
+      "name": "packaging",
+      "sha256": "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2",
+      "version": "26.4"
+    },
+    {
+      "bytes": 74766,
+      "filename": "pefile-2024.8.26-py3-none-any.whl",
+      "groups": [
+        "build"
+      ],
+      "name": "pefile",
+      "sha256": "76f8b485dcd3b1bb8166f1128d395fa3d87af26360c2358fb75b80019b957c6f",
+      "version": "2024.8.26"
+    },
+    {
+      "bytes": 27082,
+      "filename": "pluggy-1.7.0-py3-none-any.whl",
+      "groups": [
+        "test"
+      ],
+      "name": "pluggy",
+      "sha256": "7dd7b0d8832ba3cb632c306926ded123429211b83641b35dc5c41ad2d34f9bec",
+      "version": "1.7.0"
+    },
+    {
+      "bytes": 62600,
+      "filename": "pycparser-3.12-py3-none-any.whl",
+      "groups": [
+        "runtime"
+      ],
+      "name": "pycparser",
+      "sha256": "a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e",
+      "version": "3.12"
+    },
+    {
+      "bytes": 1250147,
+      "filename": "pygments-2.21.0-py3-none-any.whl",
+      "groups": [
+        "runtime",
+        "test"
+      ],
+      "name": "pygments",
+      "sha256": "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9",
+      "version": "2.21.0"
+    },
+    {
+      "bytes": 1454907,
+      "filename": "pyinstaller-6.22.3-py3-none-win_amd64.whl",
+      "groups": [
+        "build"
+      ],
+      "name": "pyinstaller",
+      "sha256": "500bd58c7bf7e584a8435adccbd763a0b918d5c12b08d74ff50fd79b2915458b",
+      "version": "6.22.3"
+    },
+    {
+      "bytes": 463652,
+      "filename": "pyinstaller_hooks_contrib-2026.10-py3-none-any.whl",
+      "groups": [
+        "build"
+      ],
+      "name": "pyinstaller-hooks-contrib",
+      "sha256": "dfc3cde20a7ce6c92e803016e66eed4b7050467e2c5f886a3745d89b258c6d6d",
+      "version": "2026.10"
+    },
+    {
+      "bytes": 19826532,
+      "filename": "pymupdf-1.28.2-cp310-abi3-win_amd64.whl",
+      "groups": [
+        "runtime"
+      ],
+      "name": "pymupdf",
+      "sha256": "ebd244918798502d7b4504c90410d1711a4d7675a32584ca30f1bab419ecbffe",
+      "version": "1.28.2"
+    },
+    {
+      "bytes": 3641,
+      "filename": "pyside6-6.12.1-cp310-abi3-win_amd64.whl",
+      "groups": [
+        "runtime"
+      ],
+      "name": "pyside6",
+      "sha256": "16e83d63c1d859e028c0073459119afeed041fd37d6d3bd04915460e1bdfedc6",
+      "version": "6.12.1"
+    },
+    {
+      "bytes": 40544147,
+      "filename": "pyside6_addons-6.12.1-cp310-abi3-win_amd64.whl",
+      "groups": [
+        "runtime"
+      ],
+      "name": "pyside6-addons",
+      "sha256": "14c5264550e47d0a0647cee989bb1568021c37c8cec976c39a492a14e9ca2bb7",
+      "version": "6.12.1"
+    },
+    {
+      "bytes": 81906382,
+      "filename": "pyside6_essentials-6.12.1-cp310-abi3-win_amd64.whl",
+      "groups": [
+        "runtime"
+      ],
+      "name": "pyside6-essentials",
+      "sha256": "b5b31abbf2d5c64e8b756d81b198744ef62b0a3c47f0e33ca87523fdd369a9ea",
+      "version": "6.12.1"
+    },
+    {
+      "bytes": 2988697,
+      "filename": "pyside6_pdf-6.12.1.140-cp310-abi3-win_amd64.whl",
+      "groups": [
+        "runtime"
+      ],
+      "name": "pyside6-pdf",
+      "sha256": "e52e2bdac52639e09ad5067ef7b1e91f3a1dc992107658e1f500ff2b35bd4f75",
+      "version": "6.12.1.140"
+    },
+    {
+      "bytes": 131976157,
+      "filename": "pyside6_webengine-6.12.1.140-cp310-abi3-win_amd64.whl",
+      "groups": [
+        "runtime"
+      ],
+      "name": "pyside6-webengine",
+      "sha256": "53e48784eb270d75e2f6551bcb7285a9774f2a645c75d9be1f001d45caea65b6",
+      "version": "6.12.1.140"
+    },
+    {
+      "bytes": 411776,
+      "filename": "pytest-9.2.0-py3-none-any.whl",
+      "groups": [
+        "test"
+      ],
+      "name": "pytest",
+      "sha256": "07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588",
+      "version": "9.2.0"
+    },
+    {
+      "bytes": 252987,
+      "filename": "python_docx-1.2.0-py3-none-any.whl",
+      "groups": [
+        "runtime"
+      ],
+      "name": "python-docx",
+      "sha256": "3fd478f3250fbbbfd3b94fe1e985955737c145627498896a8a6bf81f4baf66c7",
+      "version": "1.2.0"
+    },
+    {
+      "bytes": 30756,
+      "filename": "pywin32_ctypes-0.2.3-py3-none-any.whl",
+      "groups": [
+        "build"
+      ],
+      "name": "pywin32-ctypes",
+      "sha256": "8a1513379d709975552d202d942d9837758905c8d01eb82b8bcc30918929e7b8",
+      "version": "0.2.3"
+    },
+    {
+      "bytes": 310654,
+      "filename": "rich-15.0.0-py3-none-any.whl",
+      "groups": [
+        "runtime"
+      ],
+      "name": "rich",
+      "sha256": "33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb",
+      "version": "15.0.0"
+    },
+    {
+      "bytes": 876263,
+      "filename": "setuptools-84.2.1-py3-none-any.whl",
+      "groups": [
+        "build"
+      ],
+      "name": "setuptools",
+      "sha256": "ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2",
+      "version": "84.2.1"
+    },
+    {
+      "bytes": 1284082,
+      "filename": "shiboken6-6.12.1-cp310-abi3-win_amd64.whl",
+      "groups": [
+        "runtime"
+      ],
+      "name": "shiboken6",
+      "sha256": "2f1946526681a6b18c5cb9bc3dd40c30d1eb1e074d5ae092ab05ecdd9b50b8ff",
+      "version": "6.12.1"
+    },
+    {
+      "bytes": 11050,
+      "filename": "six-1.17.0-py2.py3-none-any.whl",
+      "groups": [
+        "runtime"
+      ],
+      "name": "six",
+      "sha256": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
+      "version": "1.17.0"
+    },
+    {
+      "bytes": 62119,
+      "filename": "soupsieve-4.1.4-py3-none-any.whl",
+      "groups": [
+        "runtime"
+      ],
+      "name": "soupsieve",
+      "sha256": "03bbb16915c1e13a4746fdc84a97e5999888aae3208516604d7bfc786aba0aef",
+      "version": "4.1.4"
+    },
+    {
+      "bytes": 45571,
+      "filename": "typing_extensions-4.16.0-py3-none-any.whl",
+      "groups": [
+        "runtime"
+      ],
+      "name": "typing-extensions",
+      "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+      "version": "4.16.0"
+    },
+    {
+      "bytes": 33320,
+      "filename": "wheel-0.48.0-py3-none-any.whl",
+      "groups": [
+        "build"
+      ],
+      "name": "wheel",
+      "sha256": "3217dcc807155e45db462d7ef2431f5ddda0d7273b700d05a67b271ceb1287ab",
+      "version": "0.48.0"
+    }
+  ],
+  "engine_ci_names": [
+    "beautifulsoup4",
+    "cffi",
+    "charset-normalizer",
+    "colorama",
+    "cryptography",
+    "et-xmlfile",
+    "iniconfig",
+    "lxml",
+    "markdown-it-py",
+    "markdownify",
+    "mdurl",
+    "openpyxl",
+    "packaging",
+    "pluggy",
+    "pycparser",
+    "pygments",
+    "pymupdf",
+    "pytest",
+    "python-docx",
+    "rich",
+    "setuptools",
+    "six",
+    "soupsieve",
+    "typing-extensions",
+    "wheel"
+  ],
+  "private_test_overlay": [
+    {
+      "name": "pytest-timeout",
+      "version": "2.4.0",
+      "filename": "pytest_timeout-2.4.0-py3-none-any.whl",
+      "sha256": "c42667e5cdadb151aeb5b26d114aff6bdf5a907f176a007a30b940d3d865b5c2",
+      "groups": [
+        "private-test"
+      ],
+      "source": "https://pypi.org/project/pytest-timeout/2.4.0/#files",
+      "evidence": "published_metadata_not_downloaded"
+    }
+  ],
+  "excluded_gui_and_packager": [
+    "altgraph",
+    "pefile",
+    "pyinstaller",
+    "pyinstaller-hooks-contrib",
+    "pyside6",
+    "pyside6-addons",
+    "pyside6-essentials",
+    "pyside6-pdf",
+    "pyside6-webengine",
+    "pywin32-ctypes",
+    "shiboken6"
+  ],
+  "optional_llm_profile": "not in Windows offline release; not pinned or accepted",
+  "secondary_ci": "existing Windows Python 3.14 uses same package versions, distinct platform wheels; no hashes/acceptance for that profile here"
+}

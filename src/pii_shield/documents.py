@@ -21,7 +21,7 @@ from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any, Iterator
 
-from .detectors import AddressRegion, address_value_evidence, address_continuation, d_address, is_address_header
+from .detectors import AddressRegion, address_value_evidence, address_continuation, d_address, is_address_header, is_kz_id_header
 
 TEXT_SUFFIXES = {".txt", ".md", ".markdown", ".rst", ".log", ".tex", ".yaml", ".yml", ".ini", ".srt"}
 
@@ -466,11 +466,12 @@ class DocxAdapter(DocumentAdapter):
 
         contexts = super().read_contexts()
         for i, context in enumerate(contexts):
-            if is_address_header(context):
+            if is_address_header(context) or is_kz_id_header(context):
                 contexts[i] = ""
         for i in range(1, len(self._paras)):
             prev, current = self._paras[i-1], self._paras[i]
-            if (is_address_header(prev.text) and prev._p.getparent() is current._p.getparent()):
+            if ((is_address_header(prev.text) or is_kz_id_header(prev.text)) and
+                    prev._p.getparent() is current._p.getparent()):
                 contexts[i] = prev.text
         by_para = {p._p: i for i, p in enumerate(self._paras)}
         tables = {p._p.getparent().getparent().getparent()
@@ -507,6 +508,15 @@ class DocxAdapter(DocumentAdapter):
                     if len(labels) != 1 or labels[0] not in by_para:
                         continue
                     label = self._paras[by_para[labels[0]]].text
+                    if is_kz_id_header(label):
+                        target = row[col+1].findall(qn("w:p"))
+                        if len(target) == 1 and target[0] in by_para:
+                            idx = by_para[target[0]]
+                            value = self._paras[idx].text
+                            # Первый ряд с другими заголовками остаётся вертикальным.
+                            if not is_kz_id_header(value) and any(c.isdecimal() for c in value):
+                                horizontal_headers.add((ri,col))
+                                contexts[idx] = label
                     if is_address_header(label):
                         target = [para for para in row[col+1].findall(qn("w:p")) if para in by_para]
                         value = '\n'.join(self._paras[by_para[para]].text for para in target)
@@ -533,7 +543,7 @@ class DocxAdapter(DocumentAdapter):
                                 if self._paras[idx].text.strip() and (first or address_value_evidence(self._paras[idx].text)):
                                     contexts[idx] = label
                                     first = False
-                elif is_person_header(label):
+                elif is_person_header(label) or (is_kz_id_header(label) and (0,col) not in horizontal_headers):
                     for row in cells[1:]:
                         paras = row[col].findall(qn("w:p"))
                         if len(paras) == 1 and paras[0] in by_para:
@@ -712,7 +722,7 @@ class PdfAdapter(DocumentAdapter):
 
     def read_contexts(self) -> list[str]:
         # Do not infer address context across physical pages.
-        return ["" if is_address_header(c) else c for c in super().read_contexts()]
+        return ["" if is_address_header(c) or is_kz_id_header(c) else c for c in super().read_contexts()]
 
     @staticmethod
     def _find_address_tables(page):

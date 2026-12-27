@@ -17,6 +17,11 @@ class ExeVersion(unittest.TestCase):
     def test_current_product_version(self):
         from pii_shield_windows import __version__
         from pii_shield_windows.engine import ScopedDocsMaskedProbe
+        manifest = json.loads((ROOT / "docs/ENGINE_SNAPSHOT.json").read_text(encoding="utf-8"))
+        if manifest.get("status", "").startswith("PRELIMINARY_"):
+            with self.assertRaises(ValueError):
+                metadata.expected()
+            self.fail("Итоговый движок ещё не зафиксирован; EXE не допущен к сборке.")
         numbers, fields = metadata.expected()
         self.assertEqual(numbers, tuple(map(int, __version__.split("."))) + (0,))
         self.assertEqual(fields["FileVersion"], __version__)

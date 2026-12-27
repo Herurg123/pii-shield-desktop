@@ -12,6 +12,7 @@ from bs4 import BeautifulSoup
 
 ROOT = Path(__file__).resolve().parents[1]
 LINKS = frozenset({
+    "https://forms.yandex.ru/u/6b27582f902902cb4eab7445",
     "https://rybalka.one/",
     "https://github.com/Herurg123/pii-shield-desktop",
     "https://github.com/Herurg123/pii-shield-core",

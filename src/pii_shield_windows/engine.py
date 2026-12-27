@@ -265,8 +265,8 @@ def validate_scope(meta):
 
 class PublicDocsMaskedProbe:
     """Совместимое API-имя GUI v2–v7, реализация на нашем движке v8."""
-    version = "pii-shield-core 0.1.0rc5"
-    engine_commit = "sha256:6b21a64e9f6d19e8464d34ad20be3159e0142babdec3ae1f691b794412608b14"
+    version = "pii-shield-core 0.1.0rc6"
+    engine_commit = "sha256:da33d2cc2eb774369c6b62a57bc6536bf0b6a992d2281c3d8776f453103e2d60"
     production_export = False
     adapter = ENGINE_ADAPTER  # прежний режим для регрессий и совместимости
     partial_restoration = False
@@ -307,6 +307,10 @@ class PublicDocsMaskedProbe:
             masked, vault = result.text, result.vault
             masked_findings = verify(masked, cfg=cfg, paranoid=True)
         residual = masked_findings + boundary_findings
+        csv_kz_pending = False
+        if source.get("format") == ".csv":
+            from .review import csv_kz_review
+            csv_kz_pending = bool(csv_kz_review(source, masked))
         # Не уничтожаем scope, уже использованный при назначении тегов.
         vault.meta.update({
             "project_id": project_id,
@@ -326,12 +330,15 @@ class PublicDocsMaskedProbe:
             return json.loads(json.dumps(asdict(f), ensure_ascii=False))
         findings = [finding_record(f) for f in residual]
         notes = [
-            "Движок Core 0.1.0rc5 подключён; безопасный экспорт GUI ещё не подтверждён.",
+            "Предрелизный Core 0.1.0rc6; безопасный экспорт GUI ещё не подтверждён.",
+            "Казахстан: экспериментальное распознавание явно обозначенных ИИН/БИН и форм организаций. Проверяйте результат вручную.",
         ]
         if source.get("format") in {".docx", ".pdf"}:
             notes.append("DOCX/PDF: извлечён текст; безопасность полного контейнера и исходного форматирования не подтверждена.")
         if residual:
             notes.append("После маскирования остались подозрительные фрагменты.")
+        if csv_kz_pending:
+            notes.append("CSV: столбцы ИИН/БИН требуют проверки, выдача только локальная.")
         notes.extend(person_messages(vault))
         return {
             "project_id": project_id,
@@ -343,7 +350,7 @@ class PublicDocsMaskedProbe:
             "boundary_residual": [finding_record(f) for f in boundary_findings],
             "masked_residual": [finding_record(f) for f in masked_findings],
             "vault": vault.to_dict(),
-            "clean_text_only": not bool(residual),
+            "clean_text_only": not bool(residual or csv_kz_pending),
             "export_allowed": False,
             "notes": notes,
             "engine_adapter": self.adapter,

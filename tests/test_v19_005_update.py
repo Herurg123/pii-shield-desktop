@@ -72,6 +72,7 @@ class SafeUpgrade(unittest.TestCase):
                                           DESKTOP_LINKS, NAV_START, NAV_END)
         finally:
             sys.path.remove(str(scripts))
+        self.assertIn("https://forms.yandex.ru/u/6b27582f902902cb4eab7445", LINKS)
         pdf = self.root / "README.pdf"
         build(ROOT / "README.md", pdf, __version__)
         # Оба формата README проверяются по точным разрешённым адресам.

@@ -16,7 +16,7 @@ from .vault import Vault
 #: Метки, маскируемые по умолчанию.
 DEFAULT_LABELS = {
     "PERSON", "ORG", "EMAIL", "PHONE", "ADDRESS", "BIRTHDATE", "PASSPORT",
-    "SNILS", "INN", "OGRN", "KPP", "BIK", "ACCOUNT", "CARD", "IBAN", "DOCDATE",
+    "SNILS", "INN", "IIN", "BIN", "OGRN", "KPP", "BIK", "ACCOUNT", "CARD", "IBAN", "DOCDATE",
     "POLICY", "LICENSE", "PLATE", "IP", "HANDLE", "DOCNUM", "CUSTOM",
 }
 #: Метки, которые включаются флагами.
@@ -569,6 +569,14 @@ def _collect_spans(text: str, cfg: MaskConfig,
         spans.extend(_person_spans(text, cfg, conflicts))
     spans += _latin_repeat_spans(text, spans, cfg)
 
+    kz_orgs = list(det.kz_org_fields(text))
+    spans = [s for s in spans if not any(s.start < b and a < s.end and
+        (not safe or any(a < cut < b for cut in boundaries)) for a,b,safe in kz_orgs)]
+    kz_fields = list(det.kz_id_fields(text))
+    spans = [s for s in spans if not any(
+        s.start < b and a < s.end and (s.label != label or not safe or
+        any(a < cut < b for cut in boundaries)) for a,b,label,safe in kz_fields)]
+
     allow = {a.strip().lower() for a in cfg.allowlist if a.strip()}
     spans = [s for s in spans if s.label in cfg.labels and s.value.strip().lower() not in allow]
     # A validated address may contain a street named like a person. Keep
@@ -603,8 +611,13 @@ def find_spans(text: str, cfg: MaskConfig | None = None, *,
     buf = list(text)
     for sp in resolved:
         buf[sp.start:sp.end] = " " * (sp.end - sp.start)
+    kz_fields = list(det.kz_id_fields(text))
+    kz_orgs = list(det.kz_org_fields(text))
     leftovers = [s for s in _collect_spans("".join(buf), cfg, boundaries, regions)
-                 if not any(s.start < r.end and r.start < s.end for r in resolved)]
+                 if s.label not in ("IIN", "BIN")
+                 and not any(s.start < b and a < s.end for a,b,_,_ in kz_fields)
+                 and not any(s.start < b and a < s.end for a,b,_ in kz_orgs)
+                 and not any(s.start < r.end and r.start < s.end for r in resolved)]
     if leftovers:
         conflicts = (_formatted_person_conflicts(text, regions) + _formatted_org_conflicts(text,cfg)
                      if "PERSON" in cfg.labels else [])
@@ -628,14 +641,35 @@ class MaskResult:
         return len(self.spans)
 
 
+def _separate_orgs_for_bins(units, contexts, vault):
+    """Не связывать имя с БИН по соседству: разные БИН => отдельные ORG."""
+    values = { "".join(str(int(c)) for c in ent.canonical if c.isdecimal())
+               for ent in vault.entities.values() if ent.label == "BIN" }
+    for unit, context in zip(units, contexts):
+        prefix = context.strip().rstrip(":=№").rstrip() + ": " if det.is_kz_id_header(context) else ""
+        text = prefix + unit
+        for a,b,label,safe in det.kz_id_fields(text):
+            if label != "BIN":
+                continue
+            if not safe:
+                return True
+            digits = "".join(str(int(c)) for c in text[a:b] if c.isdecimal())
+            if len(digits) != 12:
+                return True
+            values.add(digits)
+    return len(values) > 1
+
+
 def _apply(text: str, spans: list[det.Span], vault: Vault,
-           edits: list[tuple[int, int, str]] | None = None) -> str:
+           edits: list[tuple[int, int, str]] | None = None, *, separate_orgs=False) -> str:
     """Присвоить теги слева направо, подставить справа налево."""
     ordered = sorted(spans, key=lambda s: s.start)
+    base = len(vault.occurrences)
     tags = [vault.assign(sp.label, sp.value,
-                         key=(sp.note if (sp.label == "PERSON" and sp.note) else None),
+                         key=(("kz:ambiguous-org",base+i) if separate_orgs and sp.label == "ORG"
+                              else sp.note if (sp.label == "PERSON" and sp.note) else None),
                          hint=sp.hint)
-            for sp in ordered]
+            for i,sp in enumerate(ordered)]
     if edits is not None:
         edits.extend((sp.start, sp.end, tag) for sp, tag in zip(ordered, tags))
     out = text
@@ -651,7 +685,7 @@ def mask_text(text: str, vault: Vault | None = None,
     vault = vault if vault is not None else Vault(style=cfg.style)
     spans = find_spans(text, cfg)
     previous = set(vault.entities)
-    masked = _apply(text, spans, vault)
+    masked = _apply(text, spans, vault, separate_orgs=_separate_orgs_for_bins([text],[""],vault))
     vault.finalize_person_nominatives(set(vault.entities) - previous)
     return MaskResult(masked, spans, vault)
 
@@ -765,6 +799,7 @@ def mask_units(units: list[str], vault: Vault | None = None,
         _validate_boundaries(unit, cut)
         regions_by_unit.append(_address_regions(unit, regions, cut))
     build_person_index(units, cfg, ctxs, address_regions=regions_by_unit)
+    separate_orgs = _separate_orgs_for_bins(units, ctxs, vault)
     previous = set(vault.entities)
     out: list[str] = []
     all_spans: list[det.Span] = []
@@ -794,7 +829,7 @@ def mask_units(units: list[str], vault: Vault | None = None,
                         "paranoid:docx-email-boundary", "EMAIL пересекает разрыв DOCX",
                         candidate.start))
         all_spans.extend(spans)
-        masked = _apply(unit, spans, vault, edits)
+        masked = _apply(unit, spans, vault, edits, separate_orgs=separate_orgs)
         out.append(masked)
         if masked_findings is not None:
             projected = _project_address_regions(unit, regions, edits)
@@ -804,7 +839,7 @@ def mask_units(units: list[str], vault: Vault | None = None,
                 masked_findings.append(_unit_finding(_geometry_finding(
                     ("projection_crossing",), (), "structure_unconfirmed"),index))
                 projected = (det.AddressRegion(0,len(masked),reliable=False),) if masked else ()
-            current = verify(masked, cfg, address_regions=projected, address_context=ctx if regions is None or nru.is_person_header(ctx) else "")
+            current = verify(masked, cfg, address_regions=projected, address_context=ctx if regions is None or nru.is_person_header(ctx) or det.is_kz_id_header(ctx) else "")
             # Source/current evidence belongs to the same group, not the
             # same coordinate space. Keep both; the consumer can group them.
             if boundary_findings is None:
@@ -823,9 +858,10 @@ def find_spans_with_context(unit: str, context: str,
     """find_spans, но с виртуальным префиксом-подсказкой перед фрагментом."""
     cfg = cfg or MaskConfig()
     _validate_boundaries(unit, boundaries)
-    if not context or not context.strip():
+    if not context or not context.strip() or (det.is_kz_id_header(context) and det.is_kz_id_header(unit)):
         return find_spans(unit, cfg, boundaries=boundaries, address_regions=address_regions)
-    prefix = f"{context.strip()}: "
+    header = context.strip().rstrip(":=№").rstrip() if det.is_kz_id_header(context) else context.strip()
+    prefix = f"{header}: "
     shift = len(prefix)
     spans = []
     shifted_regions = None
@@ -838,6 +874,10 @@ def find_spans_with_context(unit: str, context: str,
                          address_regions=shifted_regions):
         if sp.end <= shift:
             continue            # попало целиком в подсказку — игнорируем
+        if sp.label in ("IIN", "BIN") and not det.is_kz_id_header(context):
+            if not any(a == sp.start-shift and b == sp.end-shift and label == sp.label and safe
+                       for a,b,label,safe in det.kz_id_fields(unit)):
+                continue
         spans.append(det.Span(max(0, sp.start - shift), sp.end - shift, sp.label,
                               unit[max(0, sp.start - shift):sp.end - shift],
                               sp.priority, sp.note, sp.hint))
@@ -1219,9 +1259,23 @@ def verify(text: str, cfg: MaskConfig | None = None, paranoid: bool = True, *,
     regions = _address_regions(text, address_regions, boundaries)
     if regions is None and text and det.is_address_header(address_context):
         regions = (det.AddressRegion(0,len(text),address_context),)
-    spans = (find_spans_with_context(text, address_context, cfg, address_regions=regions)
-             if nru.is_person_header(address_context) else find_spans(text, cfg, address_regions=regions))
+    kz_header = det.is_kz_id_header(address_context) and not det.is_kz_id_header(text)
+    spans = (find_spans_with_context(text, address_context, cfg, boundaries=boundaries if kz_header else (), address_regions=regions)
+             if kz_header or nru.is_person_header(address_context) else find_spans(text, cfg, address_regions=regions))
+    # Новые типы не разрешают замену через структурную границу.
+    spans = [s for s in spans if not (s.label in ("IIN","BIN") and any(s.start < cut < s.end for cut in boundaries))]
     found = [Finding(s.label, s.value, s.start, s.end, replaceable=True) for s in spans]
+    # Независимый от cfg и paranoid контроль явно подписанных полей.
+    prefix = address_context.strip().rstrip(":=№").rstrip() + ": " if kz_header else ""
+    for a,b,label,safe in det.kz_id_fields(prefix + text):
+        a,b = a-len(prefix),b-len(prefix)
+        if a >= 0 and not any(s.start == a and s.end == b and s.label == label and safe
+                              and not any(a < cut < b for cut in boundaries) for s in spans):
+            found.append(Finding("KZ_ID_UNRESOLVED", label + ": требуется проверка", a))
+    for a,b,safe in det.kz_org_fields(text):
+        if not any(s.start <= a and s.end >= b and s.label == "ORG" and safe
+                   and not any(a < cut < b for cut in boundaries) for s in spans):
+            found.append(Finding("KZ_ORG_UNRESOLVED", "ORG: требуется проверка", a))
     found.extend(_person_boundary_findings(text, cfg, regions, address_context))
     # Не ослабляем покрытие прежнего широкого детектора организаций:
     # неопределённые формы остаются находками даже при paranoid=False.
@@ -1270,7 +1324,7 @@ def verify(text: str, cfg: MaskConfig | None = None, paranoid: bool = True, *,
     for f in found:
         sig = ((f.kind, f.geometry_status, f.geometry_reasons, f.diagnostic_ranges, f.geometry_data_ranges, f.geometry_boundary_ranges, f.coordinate_space)
                if f.kind == "paranoid:address-geometry" else
-               (f.kind, f.value, f.position) if f.kind in {"ADDRESS", "paranoid:person-boundary"} or f.kind.startswith("paranoid:address-") else (f.kind, f.value))
+               (f.kind, f.value, f.position) if f.kind in {"ADDRESS", "paranoid:person-boundary", "KZ_ID_UNRESOLVED", "KZ_ORG_UNRESOLVED"} or f.kind.startswith("paranoid:address-") else (f.kind, f.value))
         if sig not in seen:
             seen.add(sig)
             uniq.append(f)

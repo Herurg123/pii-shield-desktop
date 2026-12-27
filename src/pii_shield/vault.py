@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from .dictionaries import (ORG_FULL_FORMS, ORG_LONG_FORM_PATTERN,
-                           ORG_SHORT_FORM_PATTERN, ORG_OPEN_QUOTE_PATTERN, read_org_quoted_name)
+                           ORG_SHORT_FORM_PATTERN, ORG_OPEN_QUOTE_PATTERN, read_org_quoted_name, kz_quoted_suffix, KZ_ORG_PREFIX, KZ_SPECIFIC_LETTERS)
 from .tags import DEFAULT_STYLE, make_tag, tag_key
 
 SCHEMA_VERSION = 2
@@ -54,6 +54,16 @@ def _org_identity_key(surface: str) -> str:
     surface = surface.strip()
     match = _ORG_IDENTITY_RE.match(surface)
     if not match:
+        candidate = KZ_ORG_PREFIX.match(surface)
+        if candidate and candidate["form"].casefold() == "жк":
+            parsed = read_org_quoted_name(surface, candidate.end())
+            if parsed and parsed[1] == len(surface) and KZ_SPECIFIC_LETTERS.search(parsed[0]):
+                return "org:quoted:v1:жк:" + " ".join(parsed[0].casefold().split())
+    if not match:
+        suffix = kz_quoted_suffix(surface, 0)
+        if suffix is not None and suffix[2] == len(surface):
+            form, name, _ = suffix
+            return "org:quoted:v1:" + form + ":" + " ".join(name.casefold().split())
         return surface.lower()
     parsed = read_org_quoted_name(surface, match.end())
     if parsed is None or parsed[1] != len(surface):
@@ -62,6 +72,16 @@ def _org_identity_key(surface: str) -> str:
     legal_form = ORG_FULL_FORMS.get(form, form)
     name = " ".join(parsed[0].casefold().split())
     return "org:quoted:v1:" + legal_form + ":" + name
+
+
+def _identity_key(label: str, surface: str) -> str:
+    if label == "ORG":
+        return _org_identity_key(surface)
+    if label in ("IIN", "BIN"):
+        digits = "".join(str(int(c)) for c in surface if c.isdecimal())
+        if len(digits) == 12 and all(c.isdecimal() or c in " \u00a0\u202f-" for c in surface):
+            return digits
+    return surface.strip().lower()
 
 
 def _prefer_attested_ka_nominative(current: str, proposed: str, surface: str) -> bool:
@@ -155,7 +175,7 @@ class Vault:
         label = label.upper()
         # ORG: одна сущность для ООО «Ромашка» и полной правовой формы.
         # PERSON и остальные метки продолжают использовать прежние ключи.
-        auto_key = _org_identity_key(surface) if label == "ORG" else surface.strip().lower()
+        auto_key = _identity_key(label, surface)
         k = (label, key if key is not None else auto_key)
         tkey = (self._existing_org(surface, auto_key) if label == "ORG" and key is None
                 else self._by_key.get(k))
@@ -268,7 +288,7 @@ class Vault:
             v._counters[label] = max(v._counters.get(label, 0), int(n))
             for surface in ent.variants or [ent.canonical]:
                 # Восстановление индекса после расшифровки/загрузки Vault.
-                lookup = _org_identity_key(surface) if label == "ORG" else surface.strip().lower()
+                lookup = _identity_key(label, surface)
                 v._by_key.setdefault((label, lookup), k)
                 if label == "ORG":
                     v._remember_org(surface, k, lookup)

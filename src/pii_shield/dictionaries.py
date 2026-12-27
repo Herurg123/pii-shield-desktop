@@ -99,12 +99,19 @@ PERSON_TRIGGERS = (
 LEGAL_FORMS = (
     "ООО", "ОАО", "ЗАО", "ПАО", "АО", "НАО", "ИП", "НКО", "АНО", "ФГУП", "МУП", "ГУП",
     "ФГБУ", "ФГБОУ", "ГБУ", "МБУ", "МКУ", "ТСЖ", "СНТ", "ГСК", "КФХ", "ПК", "ООО",
-    "LLC", "LTD", "INC", "GMBH", "PLC", "CORP",
+    "LLC", "LTD", "INC", "GMBH", "PLC", "CORP", "ТОО", "ЖШС", "LLP", "АҚ",
 )
 
 # Однозначные полные формы. Не объединяем разные юридические формы,
 # даже если совпало название; не угадываем аббревиатуру неизвестной формы.
 ORG_FULL_FORMS = {
+    "товарищество с ограниченной ответственностью": "тоо",
+    "товарищества с ограниченной ответственностью": "тоо",
+    "товариществу с ограниченной ответственностью": "тоо",
+    "товариществом с ограниченной ответственностью": "тоо",
+    "товариществе с ограниченной ответственностью": "тоо",
+    "жауапкершілігі шектеулі серіктестік": "жшс",
+    "limited liability partnership": "llp",
     "общество с ограниченной ответственностью": "ооо",
     "общества с ограниченной ответственностью": "ооо",
     "обществу с ограниченной ответственностью": "ооо",
@@ -198,6 +205,31 @@ def read_org_quoted_name(text, start, max_chars=None):
         elif ch in _ORG_CLOSERS:
             return None
     return None
+
+
+# Не считаем ТОО, ЖШС и LLP одинаковой организацией лишь по имени.
+KZ_ORG_FORMS = ("ТОО", "ЖШС", "LLP", "АҚ", "ЖК")
+KZ_ORG_FORM_PATTERN = _org_literal_forms((*KZ_ORG_FORMS, *(
+    form for form, short in ORG_FULL_FORMS.items() if short in ("тоо", "жшс", "llp"))))
+KZ_ORG_PREFIX = re.compile(r"(?<!\w)(?P<form>" + KZ_ORG_FORM_PATTERN +
+                          r")\.?[ \t]*(?=" + ORG_OPEN_QUOTE_PATTERN + ")", re.I)
+KZ_ORG_SUFFIX = re.compile(r"[ \t]+(?P<form>" + KZ_ORG_FORM_PATTERN +
+                          r")(?!\w)", re.I)
+KZ_SPECIFIC_LETTERS = re.compile(r"[ӘҒҚҢӨҰҮҺІәғқңөұүһі]")
+
+
+def kz_quoted_suffix(text, start):
+    parsed = read_org_quoted_name(text, start, 80)
+    if parsed is None:
+        return None
+    name, end = parsed
+    suffix = KZ_ORG_SUFFIX.match(text, end)
+    if suffix is None:
+        return None
+    form = " ".join(suffix["form"].casefold().split())
+    if form == "жк" and not KZ_SPECIFIC_LETTERS.search(name):
+        return None
+    return ORG_FULL_FORMS.get(form, form), name, suffix.end()
 
 
 # Ключевые слова дат рождения

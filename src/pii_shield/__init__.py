@@ -33,7 +33,7 @@ from .pipeline import AskResult, MaskReport, ask_document, mask_document, unmask
 from .vault import Entity, Vault
 from .documents import recheck_pdf_address_geometry
 
-__version__ = "0.1.0rc5"
+__version__ = "0.1.0rc6"
 __all__ = [
     "Span", "AddressRegion", "MaskConfig", "MaskResult", "Finding", "LeakGuardError",
     "DEFAULT_LABELS", "OPTIONAL_LABELS",

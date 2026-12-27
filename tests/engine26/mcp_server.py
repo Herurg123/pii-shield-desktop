@@ -29,6 +29,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from pii_shield import (  # noqa: E402
+    __version__,
     MaskConfig,
     Vault,
     mask_document,
@@ -43,7 +44,7 @@ from pii_shield.security_audit import audit_file  # noqa: E402
 
 VAULT_DIR = Path(os.environ.get("DOCS_MASKED_HOME", Path.home() / ".docs_masked")) / "vaults"
 PROTOCOL_VERSION = "2025-06-18"
-SERVER_INFO = {"name": "docs-masked", "version": "1.0.0"}
+SERVER_INFO = {"name": "pii-shield-core", "version": __version__}
 
 
 # --------------------------------------------------------------- хранение сейфов

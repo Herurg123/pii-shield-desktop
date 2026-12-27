@@ -21,7 +21,7 @@ from .engine import EngineIssue, validate_scope, is_readable, is_strict_manual
 from .review import inspect_masked, inspect_project_mask
 
 KNOWN_LABELS = frozenset({
-    "PERSON", "ORG", "ADDRESS", "PHONE", "EMAIL", "INN", "KPP",
+    "PERSON", "ORG", "ADDRESS", "PHONE", "EMAIL", "INN", "IIN", "BIN", "KPP",
     "OGRN", "OGRNIP", "SNILS", "CARD", "ACCOUNT", "LICENSE",
     "PASSPORT", "IP", "DOCNUM", "CUSTOM", "BIK", "POLICY", "IBAN",
 })
@@ -373,7 +373,8 @@ def effective_analysis(project: dict) -> tuple[dict, list[dict]]:
     from .geometry_review import group_pdf_geometry
     issues = group_pdf_geometry(project, masked, vault, issues)
     for issue in issues:
-        issue["ignored"] = (bool(issue["value"]) and not issue.get("structural")
+        issue["ignored"] = (issue["kind"] not in {"IIN", "BIN", "KZ_ID_UNRESOLVED", "KZ_ORG_UNRESOLVED"}
+                            and bool(issue["value"]) and not issue.get("structural")
                             and issue["length"] > 0 and (issue["kind"], issue["value"]) in ignored)
     for issue in issues:
         if can_review_address(issue) and (_ADDRESS_REVIEW, _address_review_key(project, masked, issue)) in ignored:
@@ -403,7 +404,8 @@ def highlighted_manual_choice(text, issue, source_format, *, legacy=False):
     """Точный оранжевый фрагмент как ручной выбор, не разрешение детектора."""
     if (issue.get("structural") or issue.get("geometry_group")
             or issue.get("kind") in {"paranoid:address-geometry", "paranoid:person-boundary",
-                                     "paranoid:docx-email-boundary"}):
+                                     "paranoid:docx-email-boundary", "KZ_ID_UNRESOLVED",
+                                     "KZ_ORG_UNRESOLVED"}):
         return None
     value = issue.get("value")
     if not isinstance(value, str) or not value.strip() or len(value) > 300:
@@ -447,6 +449,10 @@ def set_decision(project: dict, issue: dict, action: str) -> dict:
             or not isinstance(issue.get("kind"), str)
             or not isinstance(issue.get("value"), str)):
         raise EngineIssue("Подозрение не выбрано.")
+    if action == "ignore" and issue["kind"] in {"IIN", "BIN"}:
+        raise EngineIssue("Явно обозначенный ИИН/БИН нельзя игнорировать.")
+    if issue["kind"] in {"KZ_ID_UNRESOLVED", "KZ_ORG_UNRESOLVED"}:
+        raise EngineIssue("Не подтверждены границы реквизита Казахстана. Исправьте конкретный видимый фрагмент вручную; остаточное предупреждение нельзя игнорировать.")
     effective, active_issues = effective_analysis(project)
     legacy = legacy_token_guard(project)
     if action == "ignore" and can_review_address(issue):

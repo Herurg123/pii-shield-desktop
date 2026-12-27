@@ -5,6 +5,8 @@
 from __future__ import annotations
 
 import re
+import csv
+import io
 from dataclasses import asdict
 from pathlib import Path
 
@@ -40,6 +42,10 @@ _EXPLANATIONS = {
     "IP": "Обнаружен IP-адрес без замены.",
     "CARD": "Обнаружен возможный номер карты без замены.",
     "INN": "Обнаружен возможный ИНН без замены.",
+    "IIN": "Обнаружен явно обозначенный ИИН (ЖСН) Казахстана без замены.",
+    "BIN": "Обнаружен явно обозначенный БИН (БСН) Казахстана без замены.",
+    "KZ_ID_UNRESOLVED": "Реквизит Казахстана требует проверки: точные границы или тип не подтверждены. Не игнорируйте предупреждение.",
+    "KZ_ORG_UNRESOLVED": "Границы названия организации Казахстана не подтверждены. Сравните с оригиналом и проверяйте отдельно открытые части.",
     "KPP": "Обнаружен возможный КПП без замены.",
     "OGRN": "Обнаружен возможный ОГРН без замены.",
     "URL": "В тексте осталась ссылка, которая может раскрыть сведения.",
@@ -154,6 +160,15 @@ def inspect_masked(text: str, *, findings=None, units=None, structural=(), regio
                 raise EngineIssue("Некорректный индекс фрагмента проверки.")
             unit, offset = units[index], offsets[index]
         a, b = finding.position, finding.end
+        if kind in {"KZ_ID_UNRESOLVED", "KZ_ORG_UNRESOLVED"}:
+            # value — служебное пояснение, а не найденный исходный текст.
+            # Даже буквальное совпадение не является диапазоном замены.
+            line = _review_line(unit, a) if finding.coordinate_space in (None, "current") else None
+            hints = [(line[0] + offset, line[1] + offset)] if line else []
+            add(kind, value, 0, 0, False, structure=True, unit_index=index,
+                navigation=hints, navigation_kind="anchor" if hints else ("unit" if index is not None else ""),
+                navigation_anchor=offset if index is not None and not hints else None)
+            continue
         exact = (isinstance(a, int) and isinstance(b, int) and
                  0 <= a < b <= len(unit) and bool(value) and unit[a:b] == value)
         if not exact:
@@ -338,12 +353,63 @@ def recheck_person_source(source, analysis, text, vault, *, physical=True):
     return records, hints
 
 
+def csv_kz_review(source, text):
+    """Дополнительный контроль явных столбцов CSV, без изменения сырого CSV.
+
+    GUI сохраняет исходные разделители, кавычки и переносы строк, поэтому
+    плоский маскер не всегда видит заголовок отдельного столбца. Проверяем
+    соответствующие ячейки маски; координаты не выдумываем, не даём ignore.
+    """
+    from pii_shield.documents import CsvAdapter
+    original = source.get("text", "")
+    delimiter = CsvAdapter._sniff(original)
+    def parse(value, strict):
+        return list(csv.reader(io.StringIO(value, newline=""), delimiter=delimiter, strict=strict))
+    def warning():
+        return [{"kind": "KZ_ID_UNRESOLVED", "value": "CSV: требуется проверка столбцов ИИН/БИН"}]
+    try:
+        # Не менять обработку обычных CSV с исторически допустимыми кавычками.
+        rows = parse(original, False)
+        if not any(det.is_kz_id_header(cell) for row in rows for cell in row):
+            # Не пропускаем видимый заголовок при неоднозначном CSV-разборе.
+            cues = re.split(r"[\r\n,;\t|]", original)
+            return warning() if any(det.is_kz_id_header(cell.strip().strip('"')) for cell in cues) else []
+        rows = parse(original, True)
+        masked = parse(text, True)
+        if [len(r) for r in rows] != [len(r) for r in masked]:
+            return warning()
+        # Заголовки первого ряда и явно подписанные пары «поле; значение».
+        checks = set()
+        for col, header in enumerate(rows[0] if rows else []):
+            if det.is_kz_id_header(header):
+                for i in range(1, len(rows)):
+                    if col < len(rows[i]):
+                        checks.add((i, col, header))
+        for i, row in enumerate(rows):
+            for col, header in enumerate(row[:-1]):
+                value = row[col + 1]
+                if det.is_kz_id_header(header) and not det.is_kz_id_header(value):
+                    # В первом ряду обычный соседний заголовок не является ID.
+                    if i != 0 or any(c.isdecimal() for c in value):
+                        checks.add((i, col + 1, header))
+        for i, col, header in sorted(checks):
+            if masked[i][col].strip() and any(
+                    f.kind in {"IIN", "BIN", "KZ_ID_UNRESOLVED"}
+                    for f in verify(masked[i][col], address_context=header, paranoid=False)):
+                return warning()
+        return []
+    except (csv.Error, ValueError, TypeError, IndexError):
+        return warning()
+
+
 def inspect_project_mask(source, analysis, text, vault):
     """Перепроверка только текущих единиц; старые координаты не переиспользуем."""
     from .engine import recognition_metadata
     cfg = MaskConfig()
     cfg.enable("URL")
     structural = list(analysis.get("boundary_residual", []))
+    if source.get("format") == ".csv":
+        structural.extend(csv_kz_review(source, text))
     units = source.get("units")
     # Исторические записи не имеют подтверждённых метаданных Stage 29B.
     # Плоская проверка старой маски не запускает scan и не меняет Vault.

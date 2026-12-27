@@ -39,7 +39,7 @@ class MainEngineIntegration(unittest.TestCase):
     def test_engine_source_commit_and_meta(self):
         engine, p = project_with_answer()
         self.assertEqual(engine.engine_commit,
-                         "sha256:6b21a64e9f6d19e8464d34ad20be3159e0142babdec3ae1f691b794412608b14")
+                         "sha256:da33d2cc2eb774369c6b62a57bc6536bf0b6a992d2281c3d8776f453103e2d60")
         self.assertEqual(p["analysis"]["vault"]["meta"]["engine_commit"], engine.engine_commit)
         self.assertEqual(p["analysis"]["vault"]["meta"]["adapter"], ENGINE_ADAPTER)
 

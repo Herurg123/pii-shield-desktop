@@ -13,7 +13,8 @@ from typing import Callable, Iterator
 
 from .tags import STRICT_TAG_RE, TAG_RE
 from .dictionaries import (BIRTH_CONTEXT, LEGAL_FORMS, ORG_SHORT_FORM_PATTERN,
-                           ORG_LONG_FORM_PATTERN, ORG_OPEN_QUOTE_PATTERN, read_org_quoted_name)
+                           ORG_LONG_FORM_PATTERN, ORG_OPEN_QUOTE_PATTERN, read_org_quoted_name,
+                           KZ_ORG_PREFIX, KZ_ORG_SUFFIX, KZ_SPECIFIC_LETTERS, kz_quoted_suffix)
 
 # ------------------------------------------------------------------ структуры
 
@@ -172,6 +173,84 @@ HANDLE_RE = re.compile(r"(?<![\w@./])@[A-Za-z][A-Za-z0-9_]{3,31}\b")
 def d_handle(text: str) -> Iterator[Span]:
     for m in HANDLE_RE.finditer(text):
         yield Span(m.start(), m.end(), "HANDLE", m.group(0), 85)
+
+
+# Явные национальные идентификаторы Казахстана. Контрольная цифра не
+# является разрешением оставить открытым значение из подписанного поля.
+_KZ_ID_LABELS = {"иин": "IIN", "жсн": "IIN", "iin": "IIN",
+                 "бин": "BIN", "бсн": "BIN", "bin": "BIN"}
+_KZ_ID_FIELD = re.compile(
+    r"(?<!\w)(?P<label>ИИН|ЖСН|IIN|БИН|БСН|BIN)(?!\w)"
+    r"(?P<sep>[ \t\u00a0\u202f]*[:=№][ \t\u00a0\u202f]*(?:\r?\n[ \t\u00a0\u202f]*)?|[ \t\u00a0\u202f]+)", re.I)
+_KZ_ID_HEADER = re.compile(r"(?:ИИН|ЖСН|IIN|БИН|БСН|BIN)[ \t]*[:=№]?", re.I)
+_KZ_ID_DIGITS = re.compile(r"\d(?:[ \u00a0\u202f-]*\d)*")
+_KZ_ID_TOKEN = re.compile(r"[^ \t\r\n;,]+")
+
+
+def is_kz_id_header(text: str) -> bool:
+    return bool(_KZ_ID_HEADER.fullmatch(text.strip()))
+
+
+def kz_id_fields(text: str):
+    """Диапазоны явно подписанных полей; safe=False требует проверки."""
+    for field in _KZ_ID_FIELD.finditer(text):
+        label = _KZ_ID_LABELS[field["label"].casefold()]
+        start = field.end()
+        tagged = STRICT_TAG_RE.match(text, start)
+        if tagged:
+            match = TAG_RE.fullmatch(tagged[0])
+            if not match or match["label"].upper() != label:
+                yield start, tagged.end(), label, False
+            continue
+        token = _KZ_ID_TOKEN.match(text, start)
+        number = _KZ_ID_DIGITS.match(text, start)
+        if not number:
+            explicit = any(c in ":=№" for c in field["sep"])
+            absent = {"нет", "не", "отсутствует", "unknown", "none", "n/a", "-", "—"}
+            if token and is_kz_id_header(token[0]):
+                continue
+            if token and (any(c.isdecimal() for c in token[0]) or
+                          (explicit and token[0].casefold().rstrip(".") not in absent)):
+                yield start, token.end(), label, False
+            continue
+        end = number.end()
+        if token and token.end() > end:
+            tail = text[end:token.end()]
+            if tail not in (".", ")", "]", "}", "»", '"', "'"):
+                yield start, token.end(), label, False
+                continue
+        if end < len(text) and (text[end].isalnum() or text[end] in "_/\u200b\u200c\u200d\ufeff"):
+            tail = _KZ_ID_TOKEN.match(text, end)
+            yield start, tail.end() if tail else end + 1, label, False
+            continue
+        raw = number[0]
+        # Повреждённая следующая группа не должна скрываться за частичной маской.
+        follow = re.match(r"[ \u00a0\u202f]+([^ \t\r\n;,]+)", text[end:])
+        if follow and any(c.isdecimal() for c in follow[1]) and any(c.isalpha() for c in follow[1]):
+            yield start, end + follow.end(), label, False
+            continue
+        count = sum(c.isdecimal() for c in raw)
+        grouped = any(not c.isdecimal() for c in raw)
+        yield start, end, label, 1 <= count <= 20 and (not grouped or count <= 12)
+
+
+@detector("kz_id")
+def d_kz_id(text: str) -> Iterator[Span]:
+    for start, end, label, safe in kz_id_fields(text):
+        if safe:
+            yield Span(start, end, label, text[start:end], 120)
+
+
+def iin_check_digit(prefix: str) -> int | None:
+    """МВД РК №521: математическая проверка 11 цифр, не проверка личности."""
+    if len(prefix) != 11 or not prefix.isascii() or not prefix.isdecimal():
+        raise ValueError("Для расчёта ИИН нужны 11 цифр ASCII")
+    digits = [int(c) for c in prefix]
+    first = sum(a*b for a,b in zip(digits, range(1,12))) % 11
+    if first != 10:
+        return first
+    second = sum(a*b for a,b in zip(digits, (*range(3,12),1,2))) % 11
+    return second if second != 10 else None
 
 
 PHONE_CTX = ("тел", "phone", "моб", "факс", "fax", "whatsapp", "viber", "telegram", "звон", "call")
@@ -470,7 +549,7 @@ _ADDRESS_FIELD_RE = re.compile(
     r"|место[ \t]+(?:нахождения|жительства)|местонахождение)"
     r"[ \t]*(?::[ \t]*(?:\r?\n[ \t]*)?|\r?\n[ \t]*)"
 )
-_FIELD_BOUNDARY = re.compile(r"[;\t]|(?<!\w)(?:ИНН|КПП|ОГРН(?:ИП)?|БИК|Телефон|E-mail|Email|"
+_FIELD_BOUNDARY = re.compile(r"[;\t]|(?<!\w)(?:ИНН|ИИН|ЖСН|IIN|БИН|БСН|BIN|КПП|ОГРН(?:ИП)?|БИК|Телефон|E-mail|Email|"
                              r"Назначение|Наименование|Руководитель|Должность|Сумма)\s*:", re.I)
 _FIELD_LINE = re.compile(r"^[А-ЯЁа-яёA-Za-z][А-ЯЁа-яёA-Za-z \-]{0,59}:[ \t]*(?!//)")
 # A missing house marker is acceptable only in an explicitly labelled field,
@@ -780,6 +859,71 @@ _ORG_LEGACY_LONG = re.compile(
     r"(?:федеральн\w+|государственн\w+|муниципальн\w+|автономн\w+|бюджетн\w+|казённ\w+"
     r"|казенн\w+|обществ\w+|акционерн\w+|некоммерческ\w+|публичн\w+)"
     r"[^«»\n]{0,90}«[^»\n]{1,80}»", re.IGNORECASE)
+# Без кавычек: один именной токен в явно обозначенном поле;
+# LLP после одного латинского именного токена. Не поглощаем соседние суммы.
+_KZ_ORG_FIELD = re.compile(
+    r"(?<!\w)(?:Контрагент|Заказчик|Исполнитель|Поставщик|Организация|Мердігер|Тапсырыс беруші)"
+    r"[ \t]*:[ \t]*(?P<value>(?:ТОО|ЖШС|LLP)[ \t]+(?P<name>[^\W\d_][\w-]{0,69}))"
+    r"(?=[ \t]*(?:[;,\r\n]|$))", re.I)
+_KZ_BARE_LLP = re.compile(r"(?<![\w-])(?P<name>[A-Z][A-Za-z0-9-]{1,69})[ \t]+LLP(?!\w)")
+_KZ_QUOTE_START = re.compile(ORG_OPEN_QUOTE_PATTERN)
+_KZ_ORG_FIELD_HEAD = re.compile(
+    r"(?<!\w)(?:Контрагент|Заказчик|Исполнитель|Поставщик|Организация|Мердігер|Тапсырыс беруші)"
+    r"[ \t]*:[ \t]*(?P<value>(?:ТОО|ЖШС|LLP)(?!\w)[ \t]+)", re.I)
+
+
+def kz_org_fields(text: str):
+    """Точные диапазоны либо неоднозначные фрагменты для остаточного контроля."""
+    candidates = []
+    prefix_positions = {m.end() for pattern in (ORG_RE, ORG_LONG_RE)
+                        for m in pattern.finditer(text)}
+    for m in KZ_ORG_PREFIX.finditer(text):
+        parsed = read_org_quoted_name(text, m.end(), 80)
+        form = " ".join(m["form"].casefold().split())
+        if form == "жк" and (parsed is None or not KZ_SPECIFIC_LETTERS.search(parsed[0])):
+            continue
+        candidates.append((m.start(), parsed[1] if parsed else m.end()+1, parsed is not None))
+    quote_ranges = []
+    skip_until = 0
+    for m in _KZ_QUOTE_START.finditer(text):
+        if m.start() < skip_until:
+            continue
+        quoted = read_org_quoted_name(text, m.start(), 80)
+        if quoted is not None:
+            skip_until = quoted[1]
+            quote_ranges.append((m.start(), skip_until))
+        parsed = kz_quoted_suffix(text, m.start())
+        if parsed is not None:
+            candidates.append((m.start(), parsed[2], m.start() not in prefix_positions))
+        elif quoted is None:
+            fragment = re.match(r"[^;,\r\n]{1,80}", text[m.end():])
+            if fragment and re.search(r"[ \t]+(?:ЖШС|ТОО|LLP|АҚ)(?!\w)", fragment[0]):
+                candidates.append((m.start(), m.end()+fragment.end(), False))
+    for m in _KZ_ORG_FIELD.finditer(text):
+        name = m["name"]
+        safe = name[0].isupper() and name.upper() not in ("ТОО","ЖШС","LLP","АҚ","ЖК")
+        candidates.append((m.start("value"), m.end("value"), safe))
+    for m in _KZ_ORG_FIELD_HEAD.finditer(text):
+        if not any(a == m.start("value") for a,b,safe in candidates):
+            tail = re.match(r"[^;,\r\n]+", text[m.end():])
+            if tail:
+                candidates.append((m.start("value"), m.end()+tail.end(), False))
+    for m in _KZ_BARE_LLP.finditer(text):
+        if any(a <= m.start() < b for a,b in quote_ranges):
+            continue
+        name = m["name"]
+        if name in ("The","This","That","An","LLP","Inc","Ltd","What","About","For","And","Or"):
+            continue
+        # Многословное имя без ясной левой границы не маскируем частично.
+        left = max(0, m.start()-80)
+        previous = re.search(r"(?<![\w-])[A-Z][A-Za-z0-9-]+[ \t]+$", text[left:m.start()])
+        candidates.append((left+previous.start() if previous else m.start(), m.end(), previous is None))
+    for a,b,safe in dict.fromkeys(candidates):
+        if any(a < d and c < b and (a,b) != (c,d) for c,d,_ in candidates):
+            safe = False
+        yield a,b,safe
+
+
 @detector("org")
 def d_org(text: str) -> Iterator[Span]:
     for pattern, limit, priority in ((ORG_RE, 70, 78), (ORG_LONG_RE, 80, 77)):
@@ -788,6 +932,9 @@ def d_org(text: str) -> Iterator[Span]:
             if parsed is not None:
                 _, end = parsed
                 yield Span(m.start(), end, "ORG", text[m.start():end], priority)
+    for a,b,safe in kz_org_fields(text):
+        if safe:
+            yield Span(a,b,"ORG",text[a:b],85)
 
 
 def ambiguous_org_candidates(text: str) -> Iterator[Span]:

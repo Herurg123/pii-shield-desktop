@@ -1,4 +1,4 @@
-"""Проверка новых идентификаторов исходного RC5 без Qt."""
+"""Проверка новых идентификаторов исходного RC6 без Qt."""
 import copy
 import hashlib
 import unittest
@@ -8,7 +8,7 @@ from pii_shield_windows import adapter_identity as identity
 
 
 class SourcePreviewIdentity(unittest.TestCase):
-    def test_current_rc5(self):
+    def test_current_rc6(self):
         for value, scoped in ((identity.CURRENT, False), (identity.CURRENT_SCOPED, True)):
             self.assertTrue(identity.is_current(value))
             self.assertTrue(identity.is_readable(value))
@@ -24,7 +24,7 @@ class SourcePreviewIdentity(unittest.TestCase):
             self.assertTrue(identity.is_strict_manual(value))
 
     def test_unknown_and_modified_values_fail_closed(self):
-        for value in (None, {}, "", "pii-shield-core-0.1.0rc6-v1",
+        for value in (None, {}, "", "pii-shield-core-0.1.0rc999-v1",
                       identity.CURRENT + " ", identity.CURRENT_SCOPED.upper(),
                       identity.CURRENT + "-scope-v2"):
             self.assertFalse(identity.is_current(value))

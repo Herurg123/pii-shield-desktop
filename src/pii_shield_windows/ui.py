@@ -2192,6 +2192,9 @@ class MainWindow(QMainWindow):
                             "EMAIL":"Электронная почта", "URL":"Ссылка",
                             "IP":"IP-адрес", "CARD":"Номер карты",
                             "INN":"ИНН", "KPP":"КПП", "OGRN":"ОГРН",
+                            "IIN":"ИИН / ЖСН (Казахстан)", "BIN":"БИН / БСН (Казахстан)",
+                            "KZ_ID_UNRESOLVED":"Проверьте ИИН / БИН (Казахстан)",
+                            "KZ_ORG_UNRESOLVED":"Проверьте организацию (Казахстан)",
                             "OGRNIP":"ОГРНИП", "SNILS":"СНИЛС", "ACCOUNT":"Номер счёта",
                             "PASSPORT":"Паспортные данные", "LICENSE":"Номер лицензии",
                             "DOCNUM":"Номер документа",
@@ -2246,6 +2249,7 @@ class MainWindow(QMainWindow):
                            "Точное место неизвестно, поэтому текст не выделен."))
                 else:
                     preview_heading.setText("Текст после обезличивания (весь документ)")
+                kz_sensitive = finding["kind"] in {"IIN", "BIN", "KZ_ID_UNRESOLVED", "KZ_ORG_UNRESOLVED"}
                 legacy = legacy_token_guard(self._current())
                 blocked = mask_block_reason(issue_state["masked"], finding, legacy=legacy)
                 if not blocked:
@@ -2319,7 +2323,8 @@ class MainWindow(QMainWindow):
                         )
                     else:
                         value = ("Найдено: " + finding["value"] + "\n") if finding["value"] else ""
-                        can_ignore = bool(finding["value"]) and finding["length"] > 0 and not finding.get("structural")
+                        can_ignore = (not kz_sensitive and bool(finding["value"])
+                                      and finding["length"] > 0 and not finding.get("structural"))
                         choice = (" Если вы уверены, что эти данные не нужно скрывать, нажмите «Игнорировать»." if can_ignore else "")
                         decision_label.setText(value + finding["reason"] + "\n" + blocked + choice + note)
                 else:
@@ -2328,10 +2333,12 @@ class MainWindow(QMainWindow):
                         f"Найдено: {finding['value']}  →  Предлагаемая замена: {proposed}. "
                         "Если согласны с оранжевым выделением, нажмите «Обезличить» (все подтверждённые совпадения). "
                         "Для корректировки границ выделите нужный текст и нажмите «Обезличить выделенное». "
-                        "Если точно не нужно скрывать — «Игнорировать». При сомнении оставьте предупреждение."
+                        + ("ИИН/БИН нельзя игнорировать." if kz_sensitive else
+                           "Если точно не нужно скрывать — «Игнорировать». При сомнении оставьте предупреждение.")
                     )
                 mask_button.setEnabled(not blocked or issue_state["highlight_choice"] is not None)
-                ignore_button.setEnabled(can_review_address(finding) or (bool(finding["value"]) and finding["length"] > 0 and not finding.get("structural")))
+                ignore_button.setEnabled(not kz_sensitive and (can_review_address(finding) or
+                    (bool(finding["value"]) and finding["length"] > 0 and not finding.get("structural"))))
                 extra = []
                 for number, other in enumerate(issues):
                     entry = issue_list.item(number)

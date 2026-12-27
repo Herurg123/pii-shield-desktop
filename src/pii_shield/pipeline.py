@@ -254,6 +254,28 @@ def mask_document(path: str | Path, out: str | Path | None = None,
     return MaskReport(source, final_target, vpath, vault, spans, masked, residual)
 
 
+def _check_restore_target(target: Path, source: Path, vpath: Path) -> None:
+    """Запретить запись в защищённые файлы и через ссылки назначения."""
+    import os
+    import stat
+
+    try:
+        info = target.lstat()
+    except FileNotFoundError:
+        info = None
+    if info is not None and not stat.S_ISREG(info.st_mode):
+        raise ValueError("Путь восстановления должен быть обычным файлом, не ссылкой")
+    resolved = os.path.normcase(str(target.resolve()))
+    for protected, message in (
+        (source, "Нельзя перезаписывать входной документ при восстановлении"),
+        (vpath, "Путь восстановления совпадает с путём Vault"),
+    ):
+        protected_info = protected.stat()
+        if (resolved == os.path.normcase(str(protected.resolve())) or
+                (info is not None and os.path.samestat(info, protected_info))):
+            raise ValueError(message)
+
+
 def unmask_document(path: str | Path, vault_path: str | Path,
                     out: str | Path | None = None, mode: str = "sequential",
                     passphrase: str | None = None) -> tuple[Path, list[str]]:
@@ -294,6 +316,16 @@ def unmask_document(path: str | Path, vault_path: str | Path,
         raise ValueError(f"Восстановление заблокировано: неизвестных тегов {len(set(unknown))}")
     target = Path(out) if out else Path(path).with_name(
         Path(path).stem.replace(".masked", "") + ".restored" + Path(path).suffix)
+    # Проверяем запрошенный и фактический путь: PDF и textutil меняют suffix.
+    source, vpath = Path(path), Path(vault_path)
+    final_target = target
+    if isinstance(doc, PdfAdapter) and target.suffix.lower() == ".pdf":
+        final_target = target.with_suffix(".txt")
+    elif not doc.writeback and not isinstance(doc, PdfAdapter):
+        final_target = target.with_suffix(".txt")
+    _check_restore_target(target, source, vpath)
+    if final_target != target:
+        _check_restore_target(final_target, source, vpath)
     if isinstance(doc, DocxAdapter):
         import os
         import tempfile
@@ -348,12 +380,14 @@ def unmask_document(path: str | Path, vault_path: str | Path,
                 restored_docx.validate_run_layout(run_layout, masked=False)
                 if restored_docx.read_units() != restored:
                     raise ValueError("Текст DOCX изменился после восстановления структуры")
+            _check_restore_target(target, source, vpath)
             os.replace(interim, target)
         written = target
     else:
         if export_mismatch:
             raise ValueError("Восстановление заблокировано: файл не соответствует Vault")
-        written = doc.write_units(restored, target)
+        _check_restore_target(final_target, source, vpath)
+        written = doc.write_units(restored, final_target)
     return written, sorted(set(unknown))
 
 
