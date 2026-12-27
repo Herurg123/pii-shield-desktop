@@ -237,3 +237,85 @@ class KzIdTests(unittest.TestCase):
             assert_targeted_review(self,"oracle",text,gold,wrong,[])
         good = Finding("KZ_ID_UNRESOLVED","IIN: требуется проверка",5)
         self.assertEqual(assert_targeted_review(self,"oracle",text,gold,empty,[good]),[(5,17,"IIN")])
+
+    def test_release_k52_contract_dates(self):
+        from pii_shield.masker import assert_clean
+        # Используем исходный отрицательный K52, а не изменённый oracle.
+        rows = list(corpus({"K52"}))
+        self.assertEqual(len(rows), 1)
+        ident, mode, original, gold = rows[0]
+        self.assertEqual((ident, mode, gold), ("K52", "N", []))
+        cases = (
+            (original, ("01.01.2026",)),
+            ("Срок действия договора: до 31.12.2026.", ("31.12.2026",)),
+            ("Срок действия договора с 01.01.2026 по 31.12.2026.",
+             ("01.01.2026", "31.12.2026")),
+        )
+        for text, values in cases:
+            with self.subTest(text=text):
+                self.assertEqual(find_spans(text), [])
+                self.assertEqual(verify(text), [])
+                assert_clean(text)
+                result = mask_text(text)
+                self.assertEqual(result.text, text)
+                self.assertEqual(result.spans, [])
+                self.assertEqual(result.vault.occurrences, [])
+                for mode in ("canonical", "sequential"):
+                    self.assertEqual(unmask_text(result.text, result.vault, mode, exact=True),
+                                     (text, []))
+                # Опциональная защита всех дат остаётся доступной.
+                cfg = MaskConfig().enable("DATE")
+                expected = [(text.index(value), text.index(value)+len(value), "DATE")
+                            for value in values]
+                self.assertEqual([(s.start,s.end,s.label) for s in find_spans(text,cfg)], expected)
+                selected = mask_text(text,cfg=cfg)
+                self.assertEqual([(s.start,s.end,s.label) for s in selected.spans], expected)
+                self.assertEqual(verify(selected.text,cfg), [])
+                for mode in ("canonical","sequential"):
+                    self.assertEqual(unmask_text(selected.text,selected.vault,mode,exact=True),
+                                     (text,[]))
+
+    def test_release_k52_sensitive_dates(self):
+        from pii_shield.masker import assert_clean, LeakGuardError
+        cases = (
+            ("Срок действия паспорта до 02.02.2030.", (("02.02.2030","DOCDATE"),)),
+            ("Срок действия лицензии до 03.03.2031.", (("03.03.2031","DOCDATE"),)),
+            ("Срок действия удостоверения до 04.04.2032.", (("04.04.2032","DOCDATE"),)),
+            ("Срок действия: 05.05.2033.", (("05.05.2033","DOCDATE"),)),
+            ("Паспорт действителен до 06.06.2034.", (("06.06.2034","DOCDATE"),)),
+            ("Дата выдачи 07.07.2020.", (("07.07.2020","DOCDATE"),)),
+            ("issued 08.08.2020.", (("08.08.2020","DOCDATE"),)),
+            ("Документ зарегистрирован 09.09.2020.", (("09.09.2020","DOCDATE"),)),
+            ("Дата рождения 10.10.1985.", (("10.10.1985","BIRTHDATE"),)),
+            ("12.03.1985 г.р.", (("12.03.1985","BIRTHDATE"),)),
+            ("Паспорт выдан 02.02.2020; срок действия договора 01.01.2026.",
+             (("02.02.2020","DOCDATE"),)),
+            ("Срок действия договора 01.01.2026; паспорт выдан 02.02.2020.",
+             (("02.02.2020","DOCDATE"),)),
+            ("Срок действия договора; дата выдачи паспорта 02.02.2020.",
+             (("02.02.2020","DOCDATE"),)),
+            ("Срок действия договора 01.01.2026; срок действия паспорта до 02.02.2030.",
+             (("02.02.2030","DOCDATE"),)),
+        )
+        for text, values in cases:
+            with self.subTest(text=text):
+                expected = [(text.index(value), text.index(value)+len(value), label)
+                            for value,label in values]
+                self.assertEqual([(s.start,s.end,s.label) for s in find_spans(text)], expected)
+                findings = verify(text)
+                for a,b,label in expected:
+                    self.assertTrue(any(f.kind == label and f.position == a and f.end == b
+                                        for f in findings), (text,label,a,b))
+                with self.assertRaises(LeakGuardError):
+                    assert_clean(text)
+                result = mask_text(text)
+                self.assertEqual([(s.start,s.end,s.label) for s in result.spans], expected)
+                wanted = text
+                for (a,b,_),occ in reversed(list(zip(expected,result.vault.occurrences))):
+                    self.assertEqual(occ["original"],text[a:b])
+                    wanted = wanted[:a]+result.vault.rendered(occ["tag"])+wanted[b:]
+                self.assertEqual(result.text,wanted)
+                self.assertEqual(verify(result.text),[])
+                assert_clean(result.text)
+                for mode in ("canonical","sequential"):
+                    self.assertEqual(unmask_text(result.text,result.vault,mode,exact=True),(text,[]))

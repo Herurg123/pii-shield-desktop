@@ -66,7 +66,7 @@ class EngineIntegration(unittest.TestCase):
             src = paste("Почта: sample@example.test")
             a = self.engine.scan(key, src)
             self.assertEqual(a["vault"]["meta"]["adapter"], SCOPED_ADAPTER)
-            self.assertEqual(a["vault"]["meta"]["engine_commit"], "sha256:da33d2cc2eb774369c6b62a57bc6536bf0b6a992d2281c3d8776f453103e2d60")
+            self.assertEqual(a["vault"]["meta"]["engine_commit"], "sha256:ab51312ae95772fa4081a9c1e5c554ff5368a7edb202de92b818eabbfa61451c")
             p = {"id": key, "name": "Синтетика", "source": src, "analysis": a}
             store.mutate(lambda s: s["projects"].__setitem__(0, p))
             delivery = prepare_masked(store.current(), self.engine)

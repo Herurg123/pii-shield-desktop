@@ -15,7 +15,7 @@ from .dialog_sizing import install_dialog_sizing
 
 
 # Независимое ожидание пакета: сверяется с ENGINE_SNAPSHOT.json в CI.
-SELFTEST_ENGINE_COMMIT = "sha256:da33d2cc2eb774369c6b62a57bc6536bf0b6a992d2281c3d8776f453103e2d60"
+SELFTEST_ENGINE_COMMIT = "sha256:ab51312ae95772fa4081a9c1e5c554ff5368a7edb202de92b818eabbfa61451c"
 
 
 def run_selftest() -> int:

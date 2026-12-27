@@ -486,6 +486,16 @@ ISSUE_CONTEXT = ("выдан", "выдано", "выдана", "дата выд�
                  "срок действия", "зарегистрирован")
 
 
+# Срок договора не является датой выдачи или действия удостоверяющего документа.
+# Исключение относится только к непосредственно подписанной дате/диапазону.
+_CONTRACT_TERM_CONTEXT = re.compile(
+    r"(?<!\w)срок[ \t]+действия[ \t]+договора(?!\w)"
+    r"[ \t]*(?:[:–—-][ \t]*)?"
+    r"(?:(?:с[ \t]+(?:" + DATE_RE.pattern + r")[ \t]+(?:по|до)|с|до|по)[ \t]+)?\Z",
+    re.IGNORECASE,
+)
+
+
 @detector("date")
 def d_date(text: str) -> Iterator[Span]:
     for m in DATE_RE.finditer(text):
@@ -498,8 +508,10 @@ def d_date(text: str) -> Iterator[Span]:
             continue
         # дата выдачи документа — часть паспортных данных, скрываем по умолчанию
         if _has_context(text, m.start(), ISSUE_CONTEXT, 90):
-            yield Span(m.start(), m.end(), "DOCDATE", m.group(0), 84)
-            continue
+            contract = _CONTRACT_TERM_CONTEXT.search(text, max(0, m.start() - 90), m.start())
+            if contract is None or any(c in contract[0] for c in "\r\n"):
+                yield Span(m.start(), m.end(), "DOCDATE", m.group(0), 84)
+                continue
         yield Span(m.start(), m.end(), "DATE", m.group(0), 20)
 
 

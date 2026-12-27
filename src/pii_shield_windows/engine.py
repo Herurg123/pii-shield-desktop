@@ -266,7 +266,7 @@ def validate_scope(meta):
 class PublicDocsMaskedProbe:
     """Совместимое API-имя GUI v2–v7, реализация на нашем движке v8."""
     version = "pii-shield-core 0.1.0rc6"
-    engine_commit = "sha256:da33d2cc2eb774369c6b62a57bc6536bf0b6a992d2281c3d8776f453103e2d60"
+    engine_commit = "sha256:ab51312ae95772fa4081a9c1e5c554ff5368a7edb202de92b818eabbfa61451c"
     production_export = False
     adapter = ENGINE_ADAPTER  # прежний режим для регрессий и совместимости
     partial_restoration = False
