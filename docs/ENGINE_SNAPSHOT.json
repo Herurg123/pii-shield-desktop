@@ -242,9 +242,9 @@
     "stage22_sha256": "6a6382816635e79e374bcafc63797d34a6de0d2b8eee7cbed66ffe74b8448af9",
     "stage22_bytes": 21032,
     "stage31a": "tests/engine31/test_stage31a_kz_ids.py",
-    "stage31a_git_blob_sha": "d9c6f474d33562f8379891b0f05bbcf4043d66dd",
-    "stage31a_sha256": "031b2bcd00647741e1a27cff07f7ac8289058a86ce4cc0469ecd16a2f9fd8299",
-    "stage31a_bytes": 17907,
+    "stage31a_git_blob_sha": "5042f0fa85670d9eac94efe83e3d64b412b4539f",
+    "stage31a_sha256": "5b4842a0d1f68ebe6cdcb5169b47462858ab47375daf90f73e2e5ee5f4de5189",
+    "stage31a_bytes": 17961,
     "stage31b": "tests/engine31/test_stage31b_kz_org.py",
     "stage31b_git_blob_sha": "6378ffe8c4e56b7814857433a3cf792f33fe327d",
     "stage31b_sha256": "30dbdfd45aa198413a894d0d8923f14983f0779a43f9e1a7c2a2e3c145ef142b",
@@ -267,5 +267,5 @@
     "stage32_bytes": 12158
   },
   "gate": "NOT_RUN: exact source admission, full Core + GUI Windows tests, migration and protected archive required",
-  "public_core_tree": "ef7810f8907e2f62236755f77e4e3cf2320e39c39fb0933ab5ffa8c5caad48bc"
+  "public_core_tree": "760ca88be86e23c5ced3f9f2023540942d6f6d33fabbde486b43abd45fd72260"
 }

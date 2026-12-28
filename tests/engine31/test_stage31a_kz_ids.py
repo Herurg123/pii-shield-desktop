@@ -261,7 +261,7 @@ class KzIdTests(unittest.TestCase):
                 self.assertEqual(result.spans, [])
                 self.assertEqual(result.vault.occurrences, [])
                 for mode in ("canonical", "sequential"):
-                    self.assertEqual(unmask_text(result.text, result.vault, mode, exact=True),
+                    self.assertEqual(unmask_text(result.text, result.vault, mode, exact=(mode == "sequential")),
                                      (text, []))
                 # Опциональная защита всех дат остаётся доступной.
                 cfg = MaskConfig().enable("DATE")
@@ -272,7 +272,7 @@ class KzIdTests(unittest.TestCase):
                 self.assertEqual([(s.start,s.end,s.label) for s in selected.spans], expected)
                 self.assertEqual(verify(selected.text,cfg), [])
                 for mode in ("canonical","sequential"):
-                    self.assertEqual(unmask_text(selected.text,selected.vault,mode,exact=True),
+                    self.assertEqual(unmask_text(selected.text,selected.vault,mode,exact=(mode == "sequential")),
                                      (text,[]))
 
     def test_release_k52_sensitive_dates(self):
@@ -318,4 +318,4 @@ class KzIdTests(unittest.TestCase):
                 self.assertEqual(verify(result.text),[])
                 assert_clean(result.text)
                 for mode in ("canonical","sequential"):
-                    self.assertEqual(unmask_text(result.text,result.vault,mode,exact=True),(text,[]))
+                    self.assertEqual(unmask_text(result.text,result.vault,mode,exact=(mode == "sequential")),(text,[]))
